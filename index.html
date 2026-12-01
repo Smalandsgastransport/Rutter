@@ -1098,8 +1098,8 @@ function pdfOverlay(blob,name,extra){if(pdfFull(blob))return;
   document.body.appendChild(o)}
 document.addEventListener("click",e=>{const t=e.target.closest("[data-pv]");if(t){const o=document.getElementById("pdfov");if(o){o.querySelectorAll("[data-u]").forEach(x=>URL.revokeObjectURL(x.dataset.u));o.remove()}}});
 const histOld=d=>d<=iso(new Date(Date.now()-2*864e5));
-async function histFetch(dir,dates){const todo=dates.filter(d=>!(store.get("hist:"+dir+"|"+d)&&d<iso(new Date(Date.now()-14*864e5))));
-  const one=async d=>{const k="hist:"+dir+"|"+d;await ghList(dir,d);await fetchNy(dir,d);if(d<iso(new Date(Date.now()-14*864e5))&&(S.server[dir+"|"+d]||[]).length)store.set(k,"1")};
+async function histFetch(dir,dates){const todo=dates.filter(d=>!(+store.get("hist:"+dir+"|"+d)&&Date.now()-(+store.get("hist:"+dir+"|"+d))<216e5&&d<iso(new Date(Date.now()-14*864e5))));
+  const one=async d=>{const k="hist:"+dir+"|"+d;await ghList(dir,d);await fetchNy(dir,d);if(d<iso(new Date(Date.now()-14*864e5))&&(S.server[dir+"|"+d]||[]).length)store.set(k,String(Date.now()))};
   for(let i=0;i<todo.length;i+=6)await Promise.all(todo.slice(i,i+6).map(one))}
 /* förare: eget arkiv, sparas på enheten */
 const dkIdx=()=>{try{return JSON.parse(store.get("dkarch:"+S.bundle.dir)||"{}")}catch(e){return {}}};
@@ -1183,9 +1183,16 @@ function dkDraw(){const dir=S.bundle.dir,idx=dkIdx(),keys=Object.keys(idx).filte
   dkLockSync()}
 function lasReq(dir,x){const st=statesFor(dir,x.date),rq=st.get(x.order+"|lasbegar"),ls=st.get(x.order+"|las");return !!rq&&(!ls||rq.ts>ls.ts)}
 let _dkLs=0;
+/* ✓/✗ som surfplattan visar men som aldrig nått servern (t.ex. avbruten sändning) skickas om */
+function dkKordFix(){if(!S.bundle||S.bundle.role!=="driver"||S.sup)return;const dir=S.bundle.dir,idx=dkIdx(),c=S.bundle.car||{};let q=null,n=0;
+  Object.keys(idx).forEach(k=>{const x=idx[k],l=store.get("kord:"+k);if(l==null||x.date<START||(S.server[dir+"|"+x.date]===undefined))return;
+    if(lockGet(dir,x.date,x.order)||statesFor(dir,x.date).get(x.order+"|kord"))return;
+    q=q||queue();const now=new Date();q.push({name:(now.getTime()+n)+"_"+x.order+"_kord.json",date:x.date,sent:false,data:{typ:"kord",order:x.order,datum:x.date,tid:now.toISOString(),ok:l==="1",bil:c.name||"",forare:curDriver(c.dir||dir,x.date,c.driver)||""}});n++});
+  if(q){saveQueue(q);sync()}}
 async function dkLockSync(){if(Date.now()-_dkLs<45000||!S.bundle||S.bundle.role!=="driver")return;_dkLs=Date.now();const dir=S.bundle.dir;
   const ds=[...new Set(Object.values(dkIdx()).map(x=>x.date))].filter(d=>d>=START);let ch=false;
   try{for(let i=0;i<ds.length;i+=6)await Promise.all(ds.slice(i,i+6).map(async d=>{const b=(S.server[dir+"|"+d]||[]).length;await ghList(dir,d);await fetchNy(dir,d);if((S.server[dir+"|"+d]||[]).length!==b)ch=true}))}catch(e){}
+  try{dkKordFix()}catch(e){}
   if(document.getElementById("dkview")&&ch)dkDraw()}
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-dk]");if(!t)return;
   if(t.dataset.dk==="lasbegar"){const k=t.dataset.k,x=dkIdx()[k];if(!x)return;t.disabled=true;const now=new Date(),c=S.bundle.car||{};
@@ -1282,8 +1289,8 @@ document.addEventListener("click",async e=>{const t=e.target.closest("[data-ar]"
     try{const row=(S.ar.rows||[]).find(x=>x.dir===e2.dir&&x.date===e2.date&&x.leg.order===e2.order),cur=row?row.ok:(e2.log.length?e2.log[e2.log.length-1].ok:false);
       await admEvent(e2.dir,e2.date,e2.order,"las",{on:a==="eclock",ok:a==="eclock"?cur:null})}catch(err){toast("Kunde inte spara låsningen.")}
     S.ar.rows=akItems();render();return}
-  if(a==="lockall"){const xs=(S.ar.rows||[]).filter(x=>(S.ar.car==="all"||x.dir===(((S.bundle.planCars||[]).find(c=>c.id===S.ar.car))||{}).dir)&&x.ok!==false&&!lockGet(x.dir,x.date,x.leg.order));
-    if(!xs.length){toast("Allt är redan låst.");return}if(S.arLockArm!==xs.length){S.arLockArm=xs.length;toast("Tryck igen för att låsa "+xs.length+" transporter. Förarna kan då inte ändra ✓/✗.");return}S.arLockArm=null;t.disabled=true;
+  if(a==="lockall"){const xs=(S.ar.rows||[]).filter(x=>(S.ar.car==="all"||x.dir===(((S.bundle.planCars||[]).find(c=>c.id===S.ar.car))||{}).dir)&&x.ok===true&&!lockGet(x.dir,x.date,x.leg.order));
+    if(!xs.length){toast("Inget att låsa – bara transporter med ✓ Körd låses här.");return}if(S.arLockArm!==xs.length){S.arLockArm=xs.length;toast("Tryck igen för att låsa "+xs.length+" transporter. Förarna kan då inte ändra ✓/✗.");return}S.arLockArm=null;t.disabled=true;
     let n=0;try{for(const x of xs){await admEvent(x.dir,x.date,x.leg.order,"las",{on:true,ok:x.ok===undefined?null:x.ok});n++}}catch(err){toast("Kunde inte låsa alla ("+n+" av "+xs.length+" klara).")}
     S.ar.rows=akItems();render();toast("Låste "+n+" transporter.");return}
   if(a==="ejcsv"){const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',L=["Datum;Bil;Order;Från;Till;Mängd;Nuvarande;Historik"];
@@ -3379,8 +3386,10 @@ async function akLoad(){
   await akInit();await loadPlansAdmin();
   const t=today();
   for(const pc of (S.bundle.planCars||[])){if(!pc.dir)continue;
-    for(const k of Object.keys(S.plans)){if(k.indexOf(pc.dir+"|")!==0)continue;const d=k.slice(pc.dir.length+1);if(d>t||d<lowDate()||store.get("akdone:"+k))continue;
+    for(const k of Object.keys(S.plans)){if(k.indexOf(pc.dir+"|")!==0)continue;const d=k.slice(pc.dir.length+1);if(d>t||d<lowDate())continue;
       if(!S.plans[k]||!S.plans[k].legs||!S.plans[k].legs.length)continue;
+      /* händelser (✓/✗, lås) kan komma in långt efter att PDF:erna sparats – läs alltid om, högst en gång per minut */
+      S.akT=S.akT||{};if(Date.now()-(S.akT[k]||0)<60000)continue;S.akT[k]=Date.now();
       await ghList(pc.dir,d);await fetchNy(pc.dir,d)}}
   if(S.ak.dir&&S.ak.perm==="granted")await akSync(false);else S.ak.todo=akItems().length}
 async function akWalk(root){const out=[];
