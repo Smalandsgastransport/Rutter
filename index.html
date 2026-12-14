@@ -456,7 +456,7 @@ async function loadBundle(){
   catch(e){const c=store.get("rutt:"+car.dir);if(!c)throw e;buf=unb64(c).buffer;S.offline=true}
   const json=JSON.parse(new TextDecoder().decode(await open(S.key,buf)));
   if(json.role==="support"){S.bundle=json;S.key=S.key;return}
-  const prev=S.bundle;S.bundle=json;S.basePlaces=(json.places||[]).slice();xpApply();pickDate();
+  const prev=S.bundle;S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();xpApply();pickDate();
   const r=route();if(r&&!isOv()){prefetch(car,r)}
 }
 async function repoHead(){const st=S.bundle&&S.bundle.status;if(!st)return true;
@@ -780,7 +780,11 @@ async function ghPlanPut(dir,date,obj){const st=S.bundle.status;if(!st)throw new
   const j=await r.json();S.planSha[dir+"|"+date]=j.content&&j.content.sha;return true}
 const planDate=n=>String(n).replace(/\.json$/,"");
 function ovDay(p){return {self:!!p.self,driver:p.driver,trailer:p.trailer,updated:p.updated,legs:(p.legs||[]).map((l,i)=>({order:l.order,seq:i+1,load:l.load,antal:l.antal,mangd:l.mangd,uppdrag:l.uppdrag,from:l.from.name,to:l.to.name}))}}
-function planToRoute(p){const f=(p.driver||"").split(" ")[0]||"Chauffor";return {dDate:p.dDate||p.date,company:p.company||"Småländska Bränslen AB",fullQty:"14 m³",date:p.date,car:p.car,carName:p.carName||"",reg:p.reg||"",trailer:p.trailer||"",driver:p.driver||"",released:p.updated,updated:p.updated,allPdf:null,allPdfName:"Deklarationer-"+f+"-"+p.date+".pdf",legs:(p.legs||[]).map((l,i)=>Object.assign({},l,{seq:i+1,local:true,pdf:null}))}}
+/* Bil 3 heter XCZ24E från och med 30 november 2026 (tidigare registreringsnummer används inte längre) */
+const REG3="XCZ24E",REG3_FROM="2026-11-30";
+const regFor=(car,date,reg)=>car==="bil3"&&(date||"9999")>=REG3_FROM?REG3:(reg||"");
+function normRegs(j){try{const f=c=>{if(c&&(c.id==="bil3"||c.car==="bil3"))c.reg=REG3};if(j.car)f(j.car);(j.cars||[]).forEach(f);(j.planCars||[]).forEach(f);if(j.hist&&j.hist.bilar&&j.hist.bilar.bil3)j.hist.bilar.bil3.reg=REG3}catch(e){}return j}
+function planToRoute(p){const f=(p.driver||"").split(" ")[0]||"Chauffor";return {dDate:p.dDate||p.date,company:p.company||"Småländska Bränslen AB",fullQty:"14 m³",date:p.date,car:p.car,carName:p.carName||"",reg:regFor(p.car,p.date,p.reg),trailer:p.trailer||"",driver:p.driver||"",released:p.updated,updated:p.updated,allPdf:null,allPdfName:"Deklarationer-"+f+"-"+p.date+".pdf",legs:(p.legs||[]).map((l,i)=>Object.assign({},l,{seq:i+1,local:true,pdf:null}))}}
 const plqGet=dir=>{try{return JSON.parse(store.get("plq:"+dir)||"[]")}catch(e){return []}};
 let _plqBusy=false;
 async function plqFlush(){if(_plqBusy||!S.bundle||!S.bundle.status)return;const dir=S.bundle.dir;_plqBusy=true;let any=false;
@@ -845,7 +849,7 @@ function plDraft(){
     if(d&&base&&((!d.dirty&&!(base.held&&d.baseUpd===base.updated))||(d.baseUpd&&d.baseUpd!==base.updated))){if(d.dirty)setTimeout(()=>toast("Planeringen för "+dayLabel(S.pl.date).toLowerCase()+" ändrades av någon annan. Dina osparade ändringar kasserades."),300);d=null;store.set("pl:"+k,null)}
     let imp=null;if(!d&&!base){const oc=S.bundle.cars.find(x=>x.dir===planCar().dir),od=oc&&oc.days&&oc.days[S.pl.date];
       if(od&&od.legs&&od.legs.length){const pre=S.pl.date.slice(2).replace(/-/g,"")+"-B"+String(S.pl.car).replace(/\D/g,"")+"-";
-        imp={date:S.pl.date,car:S.pl.car,carName:planCar().name,driver:od.driver||planCar().driver||"",trailer:od.trailer||planCar().trailer||"",reg:od.reg||planCar().reg||"",next:od.legs.length+1,sent:od.updated||Date.now(),dirty:false,imported:true,
+        imp={date:S.pl.date,car:S.pl.car,carName:planCar().name,driver:od.driver||planCar().driver||"",trailer:od.trailer||planCar().trailer||"",reg:regFor(S.pl.car,S.pl.date,od.reg||planCar().reg),next:od.legs.length+1,sent:od.updated||Date.now(),dirty:false,imported:true,
           legs:od.legs.map(l=>{const fo=l.fromO&&l.fromO.name?l.fromO:{name:l.from},to=l.toO&&l.toO.name?l.toO:{name:l.to};return {order:l.order,uppdrag:l.uppdrag,load:l.load,antal:l.antal,mangd:l.mangd,note:l.note||"",from:fo,to:to}})}}}
     S.pl.drafts[k]=d||imp||(base?(()=>{const x=JSON.parse(JSON.stringify(base));if(x.held&&x.held.length&&!(x.legs&&x.legs.length)){x.legs=x.held;x.sent=null;x.baseUpd=base.updated}delete x.held;return x})():{date:S.pl.date,car:S.pl.car,carName:planCar().name,driver:planCar().driver||"",trailer:planCar().trailer||"",reg:planCar().reg||"",legs:[],next:1,sent:null,dirty:false})}
   return S.pl.drafts[k]}
@@ -3452,7 +3456,7 @@ document.addEventListener("input",e=>{if(e.target.id!=="akq")return;const q=e.ta
 try{if(!S.sup&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}
 (async function fastStart(){
   try{if(S.sess){const cars=JSON.parse(store.get("bilar")||"null");if(cars){S.cars=cars;S.offline=navigator.onLine===false;const car=carOf(S.sess.u),c=car&&store.get("rutt:"+car.dir);
-    if(c){S.key=await deriveKey(S.sess.pw,car);const json=JSON.parse(new TextDecoder().decode(await open(S.key,unb64(c).buffer)));S.bundle=json;S.basePlaces=(json.places||[]).slice();xpApply();pickDate();await hydratePlans();cacheLoad();arRows();render()}}}}
+    if(c){S.key=await deriveKey(S.sess.pw,car);const json=JSON.parse(new TextDecoder().decode(await open(S.key,unb64(c).buffer)));S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();xpApply();pickDate();await hydratePlans();cacheLoad();arRows();render()}}}}
   catch(e){S.bundle=null}
   refresh();
 })();
