@@ -780,8 +780,8 @@ async function ghPlanPut(dir,date,obj){const st=S.bundle.status;if(!st)throw new
   const j=await r.json();S.planSha[dir+"|"+date]=j.content&&j.content.sha;return true}
 const planDate=n=>String(n).replace(/\.json$/,"");
 function ovDay(p){return {self:!!p.self,driver:p.driver,trailer:p.trailer,updated:p.updated,legs:(p.legs||[]).map((l,i)=>({order:l.order,seq:i+1,load:l.load,antal:l.antal,mangd:l.mangd,uppdrag:l.uppdrag,from:l.from.name,to:l.to.name}))}}
-/* Bil 3 heter XCZ24E från och med 30 november 2026 (tidigare registreringsnummer används inte längre) */
-const REG3="XCZ24E",REG3_FROM="2026-11-30";
+/* Bil 3 heter WCZ24E från och med 30 november 2026 (tidigare registreringsnummer används inte längre) */
+const REG3="WCZ24E",REG3_FROM="2026-11-30";
 const regFor=(car,date,reg)=>car==="bil3"&&(date||"9999")>=REG3_FROM?REG3:(reg||"");
 function normRegs(j){try{const f=c=>{if(c&&(c.id==="bil3"||c.car==="bil3"))c.reg=REG3};if(j.car)f(j.car);(j.cars||[]).forEach(f);(j.planCars||[]).forEach(f);if(j.hist&&j.hist.bilar&&j.hist.bilar.bil3)j.hist.bilar.bil3.reg=REG3}catch(e){}return j}
 function planToRoute(p){const f=(p.driver||"").split(" ")[0]||"Chauffor";return {dDate:p.dDate||p.date,company:p.company||"Småländska Bränslen AB",fullQty:"14 m³",date:p.date,car:p.car,carName:p.carName||"",reg:regFor(p.car,p.date,p.reg),trailer:p.trailer||"",driver:p.driver||"",released:p.updated,updated:p.updated,allPdf:null,allPdfName:"Deklarationer-"+f+"-"+p.date+".pdf",legs:(p.legs||[]).map((l,i)=>Object.assign({},l,{seq:i+1,local:true,pdf:null}))}}
