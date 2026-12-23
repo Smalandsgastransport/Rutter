@@ -522,7 +522,7 @@ function ghHeaders(st,json){const h={Authorization:"Bearer "+st.token,Accept:"ap
 async function ghList(dir,date){const st=S.bundle&&S.bundle.status;if(!st)return;
   try{const r=await fetch(GH+st.repo+"/contents/status/"+date+"/"+dir+"?t="+Date.now(),{headers:ghHeaders(st),cache:"no-store"});
     if(r.status===404){S.server[dir+"|"+date]=admPending(dir,date);return}if(!r.ok)return;const a=await r.json();if(Array.isArray(a)){const nm=a.map(x=>x.name);admPending(dir,date).forEach(n=>{if(nm.indexOf(n)<0)nm.push(n)});S.server[dir+"|"+date]=nm}}catch(e){}}
-async function sync(){try{if(S.bundle&&S.bundle.planKey&&!S.sup)tvFlush()}catch(e){}
+async function sync(){try{if(S.bundle&&S.bundle.planKey&&!S.sup)tvFlush()}catch(e){}try{rsFlush()}catch(e){}
   const st=S.bundle&&S.bundle.status;if(!st||S.bundle.role!=="driver")return;if(plqGet(S.bundle.dir).length)plqFlush();
   const q=queue();let changed=false;
   for(const e of q){if(e.sent)continue;
@@ -535,9 +535,57 @@ function pendingCount(){return queue().filter(e=>!e.sent).length+(S.bundle&&S.bu
 async function record(type,order,extra){
   const r=route();if(!r)return;const now=new Date();
   const name=now.getTime()+"_"+(order||"dag")+"_"+type+".json";
-  const q=queue();q.push({name,date:r.date,sent:false,data:Object.assign({typ:type,order:order||null,datum:r.date,tid:now.toISOString(),bil:S.bundle.car.name,forare:drvFor(r)},extra||{})});saveQueue(q);
+  const q=queue();const ent={name,date:r.date,sent:false,data:Object.assign({typ:type,order:order||null,datum:r.date,tid:now.toISOString(),bil:S.bundle.car.name,forare:drvFor(r)},extra||{})};q.push(ent);saveQueue(q);rsEnqueue(ent);
   render();await sync();render();
 }
+
+/* ---------- Direktsändning till Flakplanering (rutt-synk, action "handelser") ----------
+   Skickas utöver GitHub-synken, med samma id (filvägen i status/) så att inget räknas dubbelt. Utan nät läggs händelsen i kö
+   och skickas när nätet är tillbaka. Ett fel här stoppar aldrig föraren; GitHub-synken är reserv.
+   Nyckeln ligger krypterad med planKey i rutt-status (plan/_cfg/rutt-synk.json), aldrig öppet i sidan. */
+const RSU="https://mzpcwuibwvtaskrubais.supabase.co/functions/v1/rutt-synk",RSP="plan/_cfg/rutt-synk.json",RSQ="rsq";
+S.rs={key:null,t:0,sha:null,busy:false,stop:false,err:"",adm:undefined,msg:""};
+const rsGetQ=()=>{try{const a=JSON.parse(store.get(RSQ)||"[]");return Array.isArray(a)?a:[]}catch(e){return []}};
+const rsSetQ=q=>store.set(RSQ,JSON.stringify(q.slice(-300)));
+function rsItem(e){const d=e.data,B=S.bundle,ds=Object.keys(B.days||{}).sort().reverse().filter(x=>x<=e.date).slice(0,8);
+  let leg=null;for(const k of ds){leg=((B.days[k]||{}).legs||[]).find(l=>l.order===d.order);if(leg)break}
+  const o=Object.assign({},d,{id:"status/"+e.date+"/"+B.dir+"/"+e.name,typ:d.typ,tid:d.tid,datum:d.datum||e.date,bil:d.bil,forare:d.forare,order:d.order});
+  if(leg){o.fran=(leg.from||{}).name;o.till=(leg.to||{}).name;o.last=leg.load==="tom"?"Tomt":"Fullt"}
+  if(!(o.flak&&o.flak.length)){const la=queue().filter(x=>x.data&&x.data.typ==="lastad"&&x.data.order===d.order&&Array.isArray(x.data.flak)).pop();
+    const fl=la?la.data.flak:(d.slots?Object.keys(d.slots).map(nr=>({nr})):null);if(fl)o.flak=fl}
+  return o}
+function rsEnqueue(e){try{if(!(S.bundle&&S.bundle.role==="driver"&&S.bundle.planKey&&S.bundle.dir&&!S.sup))return;if(!/^(lastad|lossad|angra-.+)$/.test((e.data||{}).typ||""))return;
+  const q=rsGetQ(),it=rsItem(e);if(!q.some(x=>x.item.id===it.id)){q.push({item:it});rsSetQ(q)}rsFlush()}catch(x){}}
+async function rsLoadKey(force){const st=S.bundle&&S.bundle.status;if(!st||!S.bundle.planKey)return null;
+  if(S.rs.key&&!force&&Date.now()-S.rs.t<36e5)return S.rs.key;
+  try{const r=await fetch(GH+st.repo+"/contents/"+RSP+"?t="+Date.now(),{headers:ghHeaders(st),cache:"no-store"});
+    if(r.status===404){S.rs.key=null;S.rs.sha=null;S.rs.t=Date.now();store.set("rsk",null);return null}
+    if(r.ok){const j=await r.json();S.rs.sha=j.sha;const c=j.content.replace(/\n/g,""),o=await openPlan(unb64(c));S.rs.key=(o&&o.key)||null;S.rs.t=Date.now();store.set("rsk",c);S.rs.stop=false;return S.rs.key}}catch(e){}
+  if(!S.rs.key){const c=store.get("rsk");if(c){try{const o=await openPlan(unb64(c));S.rs.key=(o&&o.key)||null}catch(e){}}}
+  return S.rs.key}
+async function rsFlush(){if(S.rs.busy||S.rs.stop||!rsGetQ().length)return;S.rs.busy=true;
+  try{const key=await rsLoadKey();if(!key)return;
+    for(let g=0;g<6;g++){const chunk=rsGetQ().slice(0,50);if(!chunk.length)break;
+      const ac=new AbortController(),to=setTimeout(()=>ac.abort(),10000);let r;
+      try{r=await fetch(RSU,{method:"POST",headers:{"Content-Type":"application/json","x-rutt-key":key},body:JSON.stringify({action:"handelser",handelser:chunk.map(x=>x.item)}),signal:ac.signal})}finally{clearTimeout(to)}
+      const drop=()=>{const ids=new Set(chunk.map(x=>x.item.id));rsSetQ(rsGetQ().filter(x=>!ids.has(x.item.id)))};
+      if(r.ok){S.rs.err="";drop();continue}
+      S.rs.err="Servern svarade "+r.status;
+      if(r.status===401||r.status===403){S.rs.stop=true}
+      else if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==429){drop()}
+      break}
+  }catch(e){S.rs.err=(e&&e.name==="AbortError")?"Ingen kontakt":((e&&e.message)||"nät")}finally{S.rs.busy=false}}
+function rsCard(){if(!(S.bundle&&S.bundle.role==="admin"&&S.bundle.planKey&&S.bundle.status))return "";
+  if(S.rs.adm===undefined){S.rs.adm=null;rsLoadKey(true).then(()=>{S.rs.adm=!!S.rs.key;if(S.view==="mapon")renderSoon()})}
+  const inp='style="font:inherit;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--fg)"';
+  return '<div class="card" style="margin-top:12px"><b>Direktsändning till Flakplanering</b><div class="muted" style="font-size:13px;margin:4px 0 8px">När en förare trycker Lastad, Lossad eller Ångra skickas händelsen direkt till Flakplanering, utöver den vanliga sparningen. Använd en egen nyckel som bara får skicka händelser. Den sparas krypterad och visas aldrig. '+(S.rs.key?'<b>Nyckel finns.</b>':'<b>Ingen nyckel inlagd.</b> Inget skickas direkt.')+'</div>'+
+   '<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="rsK" type="password" autocomplete="off" placeholder="'+(S.rs.key?'Skriv en ny nyckel för att byta':'Klistra in nyckeln (börjar med rutt_)')+'" '+inp+'><button class="btn go small" data-rs="save">Spara</button>'+(S.rs.key?'<button class="btn link" data-rs="del">Ta bort nyckeln</button>':'')+'</div>'+(S.rs.msg?'<div class="notice warn" style="margin-top:8px">'+esc(S.rs.msg)+'</div>':'')+'</div>'}
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-rs]");if(!t||!S.bundle||S.bundle.role!=="admin"||!S.bundle.planKey)return;const st=S.bundle.status;
+  const put=async o=>{await rsLoadKey(true);const body={message:pm("all"),content:b64(await sealPlan(o))};if(S.rs.sha)body.sha=S.rs.sha;const r=await fetch(GH+st.repo+"/contents/"+RSP,{method:"PUT",headers:ghHeaders(st,true),body:JSON.stringify(body)});if(!r.ok)throw new Error("Servern svarade "+r.status);S.rs.sha=(await r.json()).content.sha;S.rs.key=o.key||null;S.rs.t=Date.now()};
+  S.rs.msg="";t.disabled=true;
+  try{if(t.dataset.rs==="save"){const k=((document.getElementById("rsK")||{}).value||"").trim();if(!/^rutt_[\w-]{8,}$/.test(k)){S.rs.msg="Nyckeln ska börja med rutt_ och vara hela strängen. Kontrollera att inget mellanslag följde med.";render();return}await put({key:k});S.rs.stop=false;toast("Nyckeln är sparad.")}
+    else if(t.dataset.rs==="del"){await put({});S.rs.key=null;toast("Nyckeln är borttagen.")}}
+  catch(err){S.rs.msg="Kunde inte spara: "+err.message}render()});
 const NAMES={godkand:"Godkända",lastad:"Lastad",lossad:"Lossad"};
 
 /* ---------- Godsdeklaration som PDF i surfplattan ---------- */
@@ -2201,6 +2249,7 @@ function renderMapon(){
   if(m.fp===null&&!m.fpBusy){mpLoadFlak().finally(()=>{if(S.view==="mapon")renderSoon()});m.fp=undefined}
   const doc=m.docs[date];
   let h='<div class="pagehead"><h2>Mapon</h2><p class="muted">Läses från Mapon varje natt (och flakdata var 5:e minut). Detta är avstämning, inget ändras i planer eller deklarationer.</p></div>';
+  h+=rsCard();
   h+='<div class="card" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small" data-mpd="-1">‹</button><input type="date" data-mpd="set" value="'+esc(date)+'" style="font-size:16px"><button class="btn small" data-mpd="1">›</button><button class="btn small" data-mpd="re">Hämta igen</button></div>';
   if(m.err[date])h+='<div class="notice warn">'+esc(m.err[date])+'</div>';
   if(doc===undefined||m.busy&&doc===undefined)h+='<div class="card muted">Hämtar…</div>';
