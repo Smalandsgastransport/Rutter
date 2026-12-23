@@ -649,7 +649,7 @@ async function makePdf(legs,r){
     const content=add([enc("<< /Length "+cs.length+" >>\nstream\n"+cs+"\nendstream")]);
     kids.push(add([enc("<< /Type /Page /Parent "+pages+" 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << "+fonts.map(([k,n])=>"/"+k+" "+n+" 0 R").join(" ")+" >> /XObject << /Im1 "+im+" 0 R >> >> /Contents "+content+" 0 R >>")]));
   }
-  objs[cat-1]=[enc("<< /Type /Catalog /Pages "+pages+" 0 R >>")];
+  objs[cat-1]=[enc("<< /Type /Catalog /Pages "+pages+" 0 R /OpenAction ["+kids[0]+" 0 R /FitH 841.89] /ViewerPreferences << /FitWindow true >> >>")];
   objs[pages-1]=[enc("<< /Type /Pages /Kids ["+kids.map(k=>k+" 0 R").join(" ")+"] /Count "+kids.length+" >>")];
   const out=[enc("%PDF-1.4\n%âãÏÓ\n")];let pos=out[0].length;const offs=[];
   objs.forEach((parts,i)=>{offs.push(pos);const head=enc((i+1)+" 0 obj\n"),tail=enc("\nendobj\n");out.push(head);pos+=head.length;parts.forEach(p=>{out.push(p);pos+=p.length});out.push(tail);pos+=tail.length});
@@ -1142,7 +1142,7 @@ function dkBadge(){const n=S.dk.n,t=S.dk.total;if(!t)return "";return '<p class=
 /* ---------- Arkiv per bil (förare) och alla bilar (kontoret) ---------- */
 /* Android/surfplatta kan inte visa PDF i en ruta: öppna direkt i helskärm i stället */
 function pdfFull(blob){if(!(/Android/i.test(navigator.userAgent)||navigator.pdfViewerEnabled===false))return false;
-  try{const u=URL.createObjectURL(blob),w=window.open(u,"_blank");if(w){setTimeout(()=>URL.revokeObjectURL(u),120000);return true}URL.revokeObjectURL(u)}catch(e){}return false}
+  try{const u=URL.createObjectURL(blob),w=window.open(u+"#view=FitH&zoom=page-width","_blank");if(w){setTimeout(()=>URL.revokeObjectURL(u),120000);return true}URL.revokeObjectURL(u)}catch(e){}return false}
 function pdfOverlay(blob,name,extra){if(pdfFull(blob))return;
   const old=document.getElementById("pdfov");if(old){old.querySelectorAll("[data-u]").forEach(x=>URL.revokeObjectURL(x.dataset.u));old.remove()}
   const u=URL.createObjectURL(blob),o=document.createElement("div");o.id="pdfov";o.style.cssText="position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;flex-direction:column;padding:12px;gap:8px";
