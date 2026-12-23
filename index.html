@@ -1140,10 +1140,34 @@ document.addEventListener("click",async e=>{
 function dkBadge(){const n=S.dk.n,t=S.dk.total;if(!t)return "";return '<p class="'+(n>=t?"":"warn ")+'muted" style="margin:0;font-size:14px">'+(n>=t?'✓ Alla '+t+' deklarationer är sparade på den här enheten och fungerar utan nät.':'Sparar deklarationer på enheten… '+n+' av '+t)+'</p>'}
 
 /* ---------- Arkiv per bil (förare) och alla bilar (kontoret) ---------- */
+/* Egen visning av godsdeklarationer i sidbredd (≈200 % på surfplattan). Chromes PDF-visare på Android väljer själv startstorlek,
+   så för PDF:er som appen skapar ritas sidan direkt här. Knappen "Öppna som PDF" ger fortfarande den vanliga visaren. */
+const pdfNative=()=>/Android/i.test(navigator.userAgent)||navigator.pdfViewerEnabled===false;
+async function declView(legs,r,blob,name){
+  const old=document.getElementById("pdfov");if(old){old.querySelectorAll("[data-u]").forEach(x=>URL.revokeObjectURL(x.dataset.u));old.remove()}
+  const logo=new Image();logo.src="decl-logo.png";try{await logo.decode()}catch(e){}
+  const o=document.createElement("div");o.id="pdfov";o.style.cssText="position:fixed;inset:0;z-index:70;background:#d9dbde;display:flex;flex-direction:column";
+  const u=URL.createObjectURL(blob);
+  o.innerHTML='<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px 12px;background:var(--bg)"><b>'+esc(name)+'</b><span class="acts"><button class="btn" data-dv="share">Dela / spara</button><a class="btn" href="'+u+'" target="_blank" data-u="'+u+'" style="text-decoration:none">Öppna som PDF</a><button class="btn" data-pv="close">Stäng</button></span></div><div id="dvs" style="flex:1;overflow:auto;touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch"></div>';
+  document.body.appendChild(o);o._b=blob;o._n=name;
+  const box=o.querySelector("#dvs"),W=Math.max(320,box.clientWidth||innerWidth),dpr=Math.min(2,window.devicePixelRatio||1),px=Math.min(2600,Math.round(W*dpr)),k=px/595.28;
+  for(const leg of legs){
+    const c=document.createElement("canvas");c.width=px;c.height=Math.round(841.89*k);c.style.cssText="display:block;width:100%;height:auto;background:#fff;margin:0 0 10px";box.appendChild(c);
+    const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.strokeStyle="#222";g.textBaseline="alphabetic";
+    for(const t of declOps(leg,r)){
+      if(t.t==="text"){let x=t.x*PT*k;const y=t.y*PT*k,col=t.gray?"#787878":"#121212",parts=t.a?[t.s.replace(/³/g,"3")]:t.s.split("³");
+        const w=parts.reduce((a,pt,i)=>a+textW(pt,t.f,t.z)+(i<parts.length-1?textW("3",t.f,t.z*.62):0),0)*k;if(t.a==="center")x-=w/2;else if(t.a==="right")x-=w;
+        g.fillStyle=col;parts.forEach((pt,i)=>{g.font=FONTS[t.f][2]+(t.z*k)+"px "+FONTS[t.f][1];g.fillText(pt,x,y);x+=textW(pt,t.f,t.z)*k;
+          if(i<parts.length-1){const z2=t.z*.62;g.font=FONTS[t.f][2]+(z2*k)+"px "+FONTS[t.f][1];g.fillText("3",x,y-t.z*.38*k);x+=textW("3",t.f,z2)*k}})}
+      else if(t.t==="rect"){g.lineWidth=.3*PT*k;g.strokeRect(t.x*PT*k,t.y*PT*k,t.w*PT*k,t.h*PT*k)}
+      else if(t.t==="line"){g.lineWidth=(t.w||.3)*PT*k;g.beginPath();g.moveTo(t.x1*PT*k,t.y1*PT*k);g.lineTo(t.x2*PT*k,t.y2*PT*k);g.stroke()}
+      else if(t.t==="img"&&logo.naturalWidth){g.drawImage(logo,t.x*PT*k,t.y*PT*k,t.w*PT*k,t.h*PT*k)}}}
+}
+document.addEventListener("click",async e=>{const t=e.target.closest&&e.target.closest("[data-dv]");if(!t)return;const o=document.getElementById("pdfov");if(o&&o._b)try{await shareBlob(o._b,o._n)}catch(x){}});
 /* Android/surfplatta kan inte visa PDF i en ruta: öppna direkt i helskärm i stället */
 function pdfFull(blob){if(!(/Android/i.test(navigator.userAgent)||navigator.pdfViewerEnabled===false))return false;
   try{const u=URL.createObjectURL(blob),w=window.open(u+"#view=FitH&zoom=page-width","_blank");if(w){setTimeout(()=>URL.revokeObjectURL(u),120000);return true}URL.revokeObjectURL(u)}catch(e){}return false}
-function pdfOverlay(blob,name,extra){if(pdfFull(blob))return;
+function pdfOverlay(blob,name,extra,src){if(src&&src.legs&&pdfNative()){declView(src.legs,src.r,blob,name).catch(()=>pdfOverlay(blob,name,extra));return}if(pdfFull(blob))return;
   const old=document.getElementById("pdfov");if(old){old.querySelectorAll("[data-u]").forEach(x=>URL.revokeObjectURL(x.dataset.u));old.remove()}
   const u=URL.createObjectURL(blob),o=document.createElement("div");o.id="pdfov";o.style.cssText="position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;flex-direction:column;padding:12px;gap:8px";
   o.innerHTML='<div style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><b>'+esc(name)+'</b><span class="acts"><a class="btn" href="'+u+'" target="_blank" style="text-decoration:none">Öppna i helskärm</a><a class="btn" href="'+u+'" download="'+esc(name)+'" style="text-decoration:none">Spara</a><button class="btn" data-pv="close">Stäng</button></span></div><iframe data-u="'+u+'" src="'+u+'" style="flex:1;border:0;background:#fff;border-radius:4px"></iframe>';
@@ -1323,7 +1347,7 @@ document.addEventListener("click",async e=>{const t=e.target.closest("[data-ar]"
   if(a==="unlockreq"||a==="denyreq"){const [dir,date,order]=t.dataset.k.split("|");const cur=lockGet(dir,date,order);t.disabled=true;
     if(a==="unlockreq")await admEvent(dir,date,order,"las",{on:false,ok:null});else await admEvent(dir,date,order,"las",{on:true,ok:cur&&cur.ok!==undefined?cur.ok:null});
     S.ar.rows=akItems();render();return}
-  if(a==="open"){const x=(S.ar.rows||[]).slice().reverse()[+t.dataset.i];if(x)try{pdfOverlay(await makePdf([x.leg],x.r),x.leg.order+".pdf")}catch(err){toast("Kunde inte skapa PDF:en.")}return}
+  if(a==="open"){const x=(S.ar.rows||[]).slice().reverse()[+t.dataset.i];if(x)try{pdfOverlay(await makePdf([x.leg],x.r),x.leg.order+".pdf",null,{legs:[x.leg],r:x.r})}catch(err){toast("Kunde inte skapa PDF:en.")}return}
   if(a==="lock"||a==="unlock"){const x=(S.ar.rows||[]).slice().reverse()[+t.dataset.i];if(!x)return;t.disabled=true;
     try{await admEvent(x.dir,x.date,x.leg.order,"las",{on:a==="lock",ok:a==="lock"?(x.ok===undefined?null:x.ok):null});if(a==="lock"){const o=x;}}catch(err){toast("Kunde inte spara låsningen.")}
     S.ar.rows=akItems();render();return}
@@ -3366,7 +3390,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.delask){readForm();S.confirmDel=t.dataset.delask;render();return}
   if(t.dataset.delcancel){S.confirmDel=null;render();return}
   if(t.dataset.del){S.confirmDel=null;await record("raderad",t.dataset.del);toast("Transporten är raderad.");return}
-  if(t.dataset.openleg){const r=route();const l=r&&allLegs(S.bundle.dir,r.date,r.legs).find(x=>x.order===t.dataset.openleg);if(l){t.disabled=true;try{let bl=null;try{const e=await dkKv(S.bundle.dir+"|"+r.date+"|"+l.order);if(e&&e.sig===dkSig(l,r))bl=e.blob}catch(x){}if(!bl)bl=await makePdf([l],r);pdfOverlay(bl,l.order+".pdf")}catch(err){toast("Kunde inte skapa PDF:en.")}t.disabled=false}return}
+  if(t.dataset.openleg){const r=route();const l=r&&allLegs(S.bundle.dir,r.date,r.legs).find(x=>x.order===t.dataset.openleg);if(l){t.disabled=true;try{let bl=null;try{const e=await dkKv(S.bundle.dir+"|"+r.date+"|"+l.order);if(e&&e.sig===dkSig(l,r))bl=e.blob}catch(x){}if(!bl)bl=await makePdf([l],r);pdfOverlay(bl,l.order+".pdf",null,{legs:[l],r})}catch(err){toast("Kunde inte skapa PDF:en.")}t.disabled=false}return}
   if(t.dataset.savenew){const r=route();const l=allLegs(S.bundle.dir,r.date,r.legs).find(x=>x.order===t.dataset.savenew);if(l){t.disabled=true;try{await shareBlob(await makePdf([l],r),l.order+".pdf")}catch(err){toast("Kunde inte skapa PDF:en.")}t.disabled=false}return}
   if(t.dataset.saveall){const r=route();const ls=allLegs(S.bundle.dir,r.date,r.legs).filter(l=>!l.deleted);t.disabled=true;try{await shareBlob(await makePdf(ls,r),r.allPdfName)}catch(err){toast("Kunde inte skapa PDF:en.")}t.disabled=false;return}
   if(t.dataset.undo){await record("angra-"+t.dataset.undo,t.dataset.order);toast("Ångrat.");return}
