@@ -475,7 +475,7 @@ async function afterLoad(force){
   if(S.bundle.role==='admin'){await loadPlansAdmin();await loadNotes();await loadPauser();await loadSwaps();await loadLedig();await loadFel();await loadHamt();await loadStat();if(S.view==='ark')arLoad().then(()=>renderSoon());
     const ds=[...new Set([today(),iso(new Date(Date.now()+864e5)),S.pl.date||today(),S.date].filter(Boolean))];
     await Promise.all((S.bundle.planCars||[]).filter(c=>c.dir).map(async c=>{for(const d of (S.view==='paus'?[...new Set(ds.concat(pausDays()))]:ds)){await ghList(c.dir,d);await fetchNy(c.dir,d)}}));await flakSyncFromEvents()}
-  else if(S.bundle.role==='driver'){await loadPlansDriver();await loadNotes();await loadPauser();await loadSwaps();await loadLedig();await loadFel();await loadHamt();await loadPeerPlans();if(!S.dk.hlast||Date.now()-S.dk.hlast>3e5){S.dk.hlast=Date.now();dkHist().then(()=>renderSoon())}for(const d of [today(),iso(new Date(Date.now()-864e5))]){await ghList(S.bundle.dir,d);await fetchNy(S.bundle.dir,d)}}
+  else if(S.bundle.role==='driver'){await loadPlansDriver();await loadNotes();await loadPauser();await loadSwaps();await loadLedig();await loadFel();await loadHamt();await loadPeerPlans();if(!S.dk.hlast||Date.now()-S.dk.hlast>3e5){S.dk.hlast=Date.now();dkHist().then(()=>renderSoon())}for(const d of [today(),iso(new Date(Date.now()-864e5))]){await ghList(S.bundle.dir,d);await fetchNy(S.bundle.dir,d)}carryOld()}
   if(isOv()){const all=S.bundle.role==="ekonomi"||S.view==="sum";await Promise.all(S.bundle.cars.map(async c=>{for(const d of (all?Object.keys(c.days):(S.date?[S.date]:[]))){await ghList(c.dir,d);await fetchNy(c.dir,d)}}));return}
   await sync();if(S.date){await ghList(S.bundle.dir,S.date);await fetchNy(S.bundle.dir,S.date)}
 }
@@ -972,6 +972,8 @@ async function plMoveDay(from,to){
 async function plSend(retract){
   const D=plDraft(),car=planCar();readPl();
   const out=Object.assign({},D,{legs:retract?[]:D.legs,held:retract?JSON.parse(JSON.stringify(D.legs||[])):undefined,updated:new Date().toISOString(),company:S.bundle.company||"Småländska Bränslen AB",dDate:S.pl.date});
+  /* transporter som följt med från en tidigare dag medan utkastet var öppet får inte försvinna när rutten skickas */
+  if(!retract)try{const sp=await openPlan(unb64((await ghPlanGet(car.dir,S.pl.date+".json")).b64));if(sp.updated!==D.baseUpd){const add=(sp.legs||[]).filter(l=>l.carried&&!out.legs.some(x=>x.order===l.order));if(add.length){out.legs=add.concat(out.legs);D.legs=out.legs}}}catch(e){}
   try{await ghPlanPut(car.dir,S.pl.date,out);S.plans[planKeyOf()]=out;D.sent=retract?null:out.updated;D.dirty=false;D.baseUpd=out.updated;if(!retract)delete out.held;if(!retract)delete D.held;store.set("pl:"+planKeyOf(),JSON.stringify(D));
     const c=S.bundle.cars.find(x=>x.dir===car.dir);if(c){if(retract)delete c.days[S.pl.date];else c.days[S.pl.date]=ovDay(out)}
     toast(retract?"Rutten är tillbakatagen.":"Utskickad till "+((D.driver||"").split(" ")[0]||"bilen")+".")}
@@ -1565,36 +1567,67 @@ function endOpen(){
   const tom=iso(new Date(Date.now()+864e5)),o=document.createElement("div");o.id="endov";
   o.style.cssText="position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;flex-direction:column;padding:14px;gap:12px;overflow:auto";
   o.innerHTML='<b style="font-size:20px">Avsluta dagen</b>'+
-    (open.length?'<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Lastat men inte lossat</b><div class="muted" style="font-size:14px">Bocka i de som ska lossas en annan dag. De flyttas dit och syns båda dagarna – lastad i dag, lossad då.</div>'+open.map(l=>'<label style="display:flex;gap:10px;align-items:center;font-size:17px"><input type="checkbox" data-endsel="'+esc(l.order)+'" checked style="width:24px;height:24px"><span><b>'+esc(l.from.name)+' → '+esc(l.to.name)+'</b><br><span class="muted" style="font-size:13.5px">'+esc(l.order)+(l.flakInfo?' · Flak '+esc(l.flakInfo):'')+'</span></span></label>').join("")+
+    (open.length?'<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Lastat men inte lossat</b><div class="muted" style="font-size:14px">Bocka i de som ska lossas en annan dag. De flyttas dit och syns båda dagarna – lastad i dag, lossad då. Kör du inte den dagen följer de med till nästa dag du startar.</div>'+open.map(l=>'<label style="display:flex;gap:10px;align-items:center;font-size:17px"><input type="checkbox" data-endsel="'+esc(l.order)+'" checked style="width:24px;height:24px"><span><b>'+esc(l.from.name)+' → '+esc(l.to.name)+'</b><br><span class="muted" style="font-size:13.5px">'+esc(l.order)+(l.flakInfo?' · Flak '+esc(l.flakInfo):'')+'</span></span></label>').join("")+
       '<label class="muted" style="display:flex;flex-direction:column;gap:6px;font-size:14px">Lossas den<input type="date" id="endDate" min="'+tom+'" value="'+tom+'" style="font:inherit;font-size:18px;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--fg)"></label></div>':'<div class="card">Alla lastade transporter är lossade. 👍</div>')+
     (notLoaded.length?'<div class="notice warn">'+notLoaded.length+' transport'+(notLoaded.length>1?'er':'')+' är inte lastad'+(notLoaded.length>1?'e':'')+' i dag: '+notLoaded.map(l=>esc(l.from.name)+' → '+esc(l.to.name)).join("; ")+'. De flyttas inte – kontoret planerar om dem.</div>':'')+
     '<div class="muted" style="font-size:14px">När du avslutar skickas dina godsdeklarationer och dagens tider till kontoret.</div><div class="acts"><button class="btn go big" data-end="go" style="flex:1;font-size:19px;padding:14px">Avsluta dagen och skicka in godsdeklarationer</button><button class="btn" data-end="cancel">Tillbaka</button></div><div id="endErr" class="notice warn" hidden></div>';
   document.body.appendChild(o)}
+/* flyttar lastade transporter från dag d0 till dag to: samma ordernummer, lastningen följer med och d0 märks "Lossas <to>" */
+async function carryLegs(d0,to,legs,r){
+  const B=S.bundle,st=statesFor(B.dir,d0),k=B.dir+"|"+to,c=B.car||{},old=S.plans[k],ack=ackGet(to);
+  const p=old?JSON.parse(JSON.stringify(old)):{date:to,car:c.id,carName:c.name,driver:(r&&r.driver)||c.driver||"",trailer:(r&&r.trailer)||c.trailer||"",reg:(r&&r.reg)||c.reg||"",legs:[],next:1,self:true,company:B.company||"Småländska Bränslen AB",dDate:to};
+  if(!p.legs)p.legs=[];
+  legs.forEach(l=>{if(p.legs.some(x=>x.order===l.order))return;
+    const base=(r&&r.legs.find(x=>x.order===l.order))||l;
+    p.legs.unshift({order:l.order,uppdrag:l.uppdrag,load:l.load,antal:l.antal,mangd:base.mangd,note:l.note||"",from:l.from,to:l.to,flakPlan:l.flakPlan||[],carried:true,loadDate:l.loadDate||d0})});
+  p.updated=new Date().toISOString();
+  await ghPlanPut(B.dir,to,p);
+  /* en ändring från kontoret som föraren inte har sett får inte bli kvitterad av flytten */
+  if(!old||to>today()||(ack&&ack.upd===String(old.updated)))ackSet(to,planToRoute(p));
+  S.plans[k]=p;B.days[to]=planToRoute(p);if(S.nf2&&S.nf2.route)S.nf2.route[k]=p.updated;
+  const q=queue(),now=new Date();
+  legs.forEach(l=>{const e=st.get(l.order+"|lastad"),d=evData(e);
+    q.push({name:e.ts+"_"+l.order+"_lastad.json",date:to,sent:false,data:Object.assign({},d,{datum:to,overford:true,loadDate:l.loadDate||d0})});
+    q.push({name:(now.getTime()+1)+"_"+l.order+"_overfor.json",date:d0,sent:false,data:{typ:"overfor",order:l.order,datum:d0,tid:now.toISOString(),till:to,bil:(B.car||{}).name||"",forare:(r&&r.driver)||""}})});
+  saveQueue(q)}
+/* Lastat men inte lossat från tidigare dagar följer med till i dag när arbetsdagen är startad, även om det gått flera dagar eller dagen inte avslutades.
+   Bara flak som enligt flaklistan fortfarande står på bilen, och bara den senaste lastningen av varje flak. */
+S.cf={t:0,day:"",busy:false};
+async function carryOld(force){
+  const B=S.bundle;if(!B||B.role!=="driver"||S.sup||!B.planKey||!B.status||S.cf.busy)return 0;
+  const t=today(),dir=B.dir,ts=statesFor(dir,t);if(!ts.get("dag|dagstart")||ts.get("dag|dagslut"))return 0;
+  if(!force&&S.cf.day===t&&Date.now()-S.cf.t<6e5)return 0;
+  S.cf.busy=true;let moved=0;
+  try{
+    if(!(await loadFlak()))return 0;
+    const me=(B.car||{}).name||"",on=new Set(Object.keys(S.fk.loc).filter(n=>(S.fk.loc[n]||{}).car===me).map(flNr)),seen=new Set();
+    for(let i=0;i<=14&&[...on].some(n=>!seen.has(n));i++){
+      const d=iso(new Date(new Date(t+"T12:00:00").getTime()-i*864e5));await ghList(dir,d);if(!S.server[dir+"|"+d])return 0;await fetchNy(dir,d);
+      const st=statesFor(dir,d),las=[...st.values()].filter(e=>e.type==="lastad").sort((a,b)=>b.ts-a.ts),todo=[];
+      if(las.some(e=>!evData(e).typ))return 0;/* ofullständigt underlag: gissa aldrig, försök igen senare */
+      for(const e of las){const f=(lastFlak(e)||[]).map(x=>flNr(x.nr)),ny=f.length&&f.every(n=>on.has(n)&&!seen.has(n));f.forEach(n=>seen.add(n));
+        if(i>0&&ny&&!st.get(e.order+"|lossad")&&!st.get(e.order+"|overfor")&&!st.get(e.order+"|raderad"))todo.push(e.order)}
+      if(!todo.length)continue;
+      let p=S.plans[dir+"|"+d];if(!p){try{p=await openPlan(unb64((await ghPlanGet(dir,d+".json")).b64))}catch(x){}}
+      const r=p?planToRoute(p):null,legs=allLegs(dir,d,r?r.legs:[]).filter(l=>!l.deleted&&todo.indexOf(l.order)>=0);if(!legs.length)continue;
+      if(plqGet(dir).length)await plqFlush();await loadPlansDriver();
+      await carryLegs(d,t,legs,r);moved+=legs.length}
+    S.cf.t=Date.now();S.cf.day=t}
+  catch(e){}
+  finally{S.cf.busy=false}
+  if(moved){pickDate();render();await sync();render();toast(moved+" lastad"+(moved>1?"e":"")+" transport"+(moved>1?"er":"")+" från tidigare följde med till i dag.")}
+  return moved}
 async function endGo(){
   const B=S.bundle,d0=today(),o=document.getElementById("endov"),err=document.getElementById("endErr"),
     sel=[...o.querySelectorAll("[data-endsel]")].filter(x=>x.checked).map(x=>x.dataset.endsel),to=(document.getElementById("endDate")||{}).value||iso(new Date(Date.now()+864e5));
   const fail=m=>{err.hidden=false;err.textContent=m};
   if(sel.length&&to<=d0)return fail("Välj ett datum efter i dag.");
   const r=B.days[d0],st=statesFor(B.dir,d0),legs=allLegs(B.dir,d0,r?r.legs:[]).filter(l=>sel.indexOf(l.order)>=0);
-  if(legs.length){
-    const k=B.dir+"|"+to,c=B.car||{};let p=S.plans[k];
-    p=p?JSON.parse(JSON.stringify(p)):{date:to,car:c.id,carName:c.name,driver:(r&&r.driver)||c.driver||"",trailer:(r&&r.trailer)||c.trailer||"",reg:(r&&r.reg)||c.reg||"",legs:[],next:1,self:true,company:B.company||"Småländska Bränslen AB",dDate:to};
-    legs.forEach(l=>{if(p.legs.some(x=>x.order===l.order))return;
-      const base=(r&&r.legs.find(x=>x.order===l.order))||l;
-      p.legs.unshift({order:l.order,uppdrag:l.uppdrag,load:l.load,antal:l.antal,mangd:base.mangd,note:l.note||"",from:l.from,to:l.to,flakPlan:l.flakPlan||[],carried:true,loadDate:d0})});
-    p.updated=new Date().toISOString();
-    try{await ghPlanPut(B.dir,to,p);ackSet(to,planToRoute(p))}catch(e){return fail("Kunde inte spara till "+dayLabel(to).toLowerCase()+". Kontrollera nätet och försök igen.")}
-    S.plans[k]=p;B.days[to]=planToRoute(p);
-    const q=queue(),now=new Date();
-    legs.forEach(l=>{const e=st.get(l.order+"|lastad"),d=evData(e);
-      q.push({name:e.ts+"_"+l.order+"_lastad.json",date:to,sent:false,data:Object.assign({},d,{datum:to,overford:true,loadDate:d0})});
-      q.push({name:(now.getTime()+1)+"_"+l.order+"_overfor.json",date:d0,sent:false,data:{typ:"overfor",order:l.order,datum:d0,tid:now.toISOString(),till:to,bil:(B.car||{}).name||"",forare:(r&&r.driver)||""}})});
-    saveQueue(q);
-  }
+  if(legs.length){try{await carryLegs(d0,to,legs,r)}catch(e){return fail("Kunde inte spara till "+dayLabel(to).toLowerCase()+". Kontrollera nätet och försök igen.")}}
   o.remove();await pausQueue("dagslut",d0,{overfort:sel.length});
   toast(sel.length?"Dagen är avslutad. "+sel.length+" transport"+(sel.length>1?"er":"")+" flyttad"+(sel.length>1?"e":"")+" till "+dayLabel(to).toLowerCase()+".":"Dagen är avslutad och deklarationerna är inskickade.")}
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-end],[data-dk=dagstart],[data-dk=dagslut],[data-dk=dagresume],[data-dk=dagstartfut],[data-dk=drvset]");if(!t||!S.bundle||S.bundle.role!=="driver")return;
-  if(t.dataset.dk==="dagstart"){t.disabled=true;gpsStart();const who=((document.getElementById("drvOther")||{}).value||"").trim()||(document.getElementById("drvSel")||{}).value||drvDefault();store.set("lastdrv:"+S.bundle.dir,who);await pausQueue("dagstart",today(),{forare:who});toast("Arbetsdagen är startad "+hhmm(new Date().toISOString())+" – "+who.split(" ")[0]+".");return}
+  if(t.dataset.dk==="dagstart"){t.disabled=true;gpsStart();const who=((document.getElementById("drvOther")||{}).value||"").trim()||(document.getElementById("drvSel")||{}).value||drvDefault();store.set("lastdrv:"+S.bundle.dir,who);await pausQueue("dagstart",today(),{forare:who});toast("Arbetsdagen är startad "+hhmm(new Date().toISOString())+" – "+who.split(" ")[0]+".");carryOld(true);return}
   if(t.dataset.dk==="drvset"){const who=(document.getElementById("drvSel")||{}).value;if(!who)return;store.set("lastdrv:"+S.bundle.dir,who);await pausQueue("forare",t.dataset.d||today(),{namn:who});toast("Chaufför: "+who+".");return}
   if(t.dataset.dk==="dagslut"){endOpen();return}
   if(t.dataset.dk==="dagstartfut"){const d=t.dataset.d,old=document.getElementById("endov");if(old)old.remove();const o=document.createElement("div");o.id="endov";o.style.cssText="position:fixed;inset:0;z-index:70;background:var(--bg);display:flex;flex-direction:column;justify-content:center;padding:18px;gap:14px";
@@ -3223,7 +3256,7 @@ function renderSum(){
    sec("Körningar med släp (appen)",O.trl.length?tbl(["Dag","Bil","Släp","Körn."],O.trl):'<p class="muted" style="margin:0">Inga.</p>')+
    sec("Rapporterat i appen per dag",tbl(["Datum","Bil","Förare","Släp","Körn.","Lossade","kg"],O.perDag.sort((a,b)=>a[0]<b[0]?1:-1))):"");
 }
-function adminView(){try{return (S.view==="vec"?renderVec():S.view==="mil"?renderMil():S.view==="sum"?renderSum():S.view==="plan"?renderPlan():S.view==="msg"?renderMsg():S.view==="ham"?renderHamt():S.view==="fel"?renderFel():S.view==="mapon"?renderMapon():S.view==="ark"?renderArk():S.view==="map"?renderMap():S.view==="flk"?renderFlak():S.view==="pers"?renderPers():S.view==="led"?renderLed():S.view==="paus"?renderPaus():S.view==="stat"?renderStat():S.view==="trash"?renderTrash():renderAdmin())+'<div class="muted" style="font-size:11px;margin-top:20px">Version v138</div>'}catch(e){return '<div class="notice warn"><b>Något gick fel i den här vyn:</b> '+esc((e&&e.message)||String(e))+'<br><span style="font-size:12px">'+esc(String((e&&e.stack)||"").split("\n").slice(0,3).join(" | "))+'</span><br>Version v113 – skicka den här texten till mig.</div>'}}
+function adminView(){try{return (S.view==="vec"?renderVec():S.view==="mil"?renderMil():S.view==="sum"?renderSum():S.view==="plan"?renderPlan():S.view==="msg"?renderMsg():S.view==="ham"?renderHamt():S.view==="fel"?renderFel():S.view==="mapon"?renderMapon():S.view==="ark"?renderArk():S.view==="map"?renderMap():S.view==="flk"?renderFlak():S.view==="pers"?renderPers():S.view==="led"?renderLed():S.view==="paus"?renderPaus():S.view==="stat"?renderStat():S.view==="trash"?renderTrash():renderAdmin())+'<div class="muted" style="font-size:11px;margin-top:20px">Version v139</div>'}catch(e){return '<div class="notice warn"><b>Något gick fel i den här vyn:</b> '+esc((e&&e.message)||String(e))+'<br><span style="font-size:12px">'+esc(String((e&&e.stack)||"").split("\n").slice(0,3).join(" | "))+'</span><br>Version v113 – skicka den här texten till mig.</div>'}}
 function renderAdmin(){
   const ds=days(),B=S.bundle;let h='<div class="pagehead"><h2>Översikt</h2><p class="muted">Dagens körningar, status från förarna och aviseringar.</p></div>';
   {const D=S.date||today(),cs=B.cars.filter(c=>c.days[D]);let nL=0,nU=0,nG=0;cs.forEach(c=>{const st=statesFor(c.dir,D);if(st.get("dag|godkand"))nG++;allLegs(c.dir,D,c.days[D].legs.map(l=>Object.assign({},l,{from:{name:l.from},to:{name:l.to}}))).filter(l=>!l.deleted).forEach(l=>{nL++;if(st.get(l.order+"|lossad"))nU++})});
