@@ -702,19 +702,19 @@ S.lastForm=null;
 function flakForm(l){
   const F=S.lastForm,n=l.antal||1,fl=S.bundle.flak||{};
   const inp='style="font:inherit;font-size:20px;padding:10px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--fg);width:100%"';
-  let h='<datalist id="flakList">'+Object.keys(fl).map(k=>'<option value="'+esc(k)+'">').join("")+'</datalist><div class="card" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"><b>Vilket flak lastade du?</b>'+(l.from&&l.from.name?flakChips(l.from.name):'');
+  let h='<datalist id="flakList">'+flakNrs().map(k=>'<option value="'+esc(k)+'">').join("")+'</datalist><div class="card" style="display:flex;flex-direction:column;gap:10px;margin-top:8px"><b>Vilket flak lastade du?</b>'+(l.from&&l.from.name?flakChips(l.from.name):'');
   for(let i=0;i<n;i++){
     const nr=(F.nr[i]||"").trim(),k=fl[nr];
     h+='<label class="muted" style="display:flex;flex-direction:column;gap:6px;font-size:14px">Flaknummer'+(n>1?' '+(i+1)+' av '+n:'')+'<input data-lfn="'+i+'" list="flakList" inputmode="text" autocomplete="off" autocapitalize="characters" value="'+esc(F.nr[i]||"")+'" '+inp+'></label>';
     h+='<div class="muted" style="font-size:14px" data-lfinfo="'+i+'">'+infoTxt(F,i)+(nr&&flakWhere(nr)&&flakWhere(nr)!==(l.from&&l.from.name)?' · registrerat '+esc(flakWhere(nr)):'')+'</div>';
-    if(nr&&!k&&F.ask)h+='<label class="muted" style="display:flex;flex-direction:column;gap:6px;font-size:14px">Flak '+esc(nr)+' finns inte i listan. Volym i liter<input data-lfv="'+i+'" inputmode="numeric" value="'+esc(F.vol[i]||"")+'" '+inp+'></label>';
+    if(nr&&!k&&(F.ask||flakNy(nr)))h+='<label class="muted" style="display:flex;flex-direction:column;gap:6px;font-size:14px">Flak '+esc(nr)+(flakNy(nr)?' är nytt':' finns inte i listan')+'. Volym i liter<input data-lfv="'+i+'" inputmode="numeric" value="'+esc(F.vol[i]||"")+'" '+inp+'></label>';
     h+='<label class="muted" style="display:flex;flex-direction:column;gap:6px;font-size:14px">Tryck i flaket (bar)<input data-lfp="'+i+'" inputmode="numeric" autocomplete="off" placeholder="t.ex. 20" value="'+esc(F.bar[i]||"")+'" '+inp+'></label><div class="muted" style="font-size:14px" data-lfprev="'+i+'">'+prevTxt(F,i)+'</div>';
   }
   const gw=gehabWarn(F.nr.slice(0,n));
   return h+(gw?'<div class="notice warn">'+esc(gw)+'</div>':'')+(F.err?'<div class="notice warn">'+esc(F.err)+'</div>':'')+'<div class="acts"><button class="btn go" data-lfok="1">Lastad</button><button class="btn" data-lfcancel="1">Avbryt</button></div></div>';
 }
 function lfVol(F,i){const nr=(F.nr[i]||"").trim().toUpperCase().replace(/^FLAK\s*/,""),k=(S.bundle.flak||{})[nr];return k?k[1]:parseInt(String(F.vol[i]||"").replace(/\s/g,""),10)||0}
-function infoTxt(F,i){const nr=(F.nr[i]||'').trim().toUpperCase().replace(/^FLAK\s*/,''),k=(S.bundle.flak||{})[nr];return k?esc('Flak '+nr+' · '+k[0]+' bar · '+m3(k[1])):(nr?'Okänt flaknummer':'')}
+function infoTxt(F,i){const nr=(F.nr[i]||'').trim().toUpperCase().replace(/^FLAK\s*/,''),k=(S.bundle.flak||{})[nr];return k?esc('Flak '+nr+' · '+k[0]+' bar · '+m3(k[1])):(nr?(flakNy(nr)?'Nytt flak – volymen är inte inlagd än':'Okänt flaknummer'):'')}
 function prevTxt(F,i){const p=parseInt(F.bar[i],10),L=lfVol(F,i);if(!(p>=0)||!L)return "";const kg=kgGas(p,L);return "Ca "+sp(kg)+" kg (ca "+sp(nm3(kg))+" Nm³)"}
 function readLast(){const F=S.lastForm;if(!F)return;document.querySelectorAll("[data-lfp]").forEach(i=>F.bar[+i.dataset.lfp]=i.value);document.querySelectorAll("[data-lfn]").forEach(i=>F.nr[+i.dataset.lfn]=i.value);document.querySelectorAll("[data-lfv]").forEach(i=>F.vol[+i.dataset.lfv]=i.value)}
 async function saveLast(l){
@@ -728,7 +728,7 @@ async function saveLast(l){
     if(!(p>=0)||p>max){F.err="Skriv trycket i flak "+nr+" (0–"+max+" bar).";render();return}
     if(fl[nr])out.push({nr,l:fl[nr][1],rate:fl[nr][0],p});
     else{const v=parseInt(String(F.vol[i]||"").replace(/\s/g,""),10);
-      if(!v||v<1000){F.ask=true;F.err="Flak "+nr+" finns inte i listan. Kontrollera numret eller skriv in volymen i liter.";render();return}
+      if(!v||v<1000){F.ask=true;F.err=flakNy(nr)?"Flak "+nr+" är nytt. Skriv in volymen i liter (står på flaket).":"Flak "+nr+" finns inte i listan. Kontrollera numret eller skriv in volymen i liter.";render();return}
       out.push({nr,l:v,rate:0,p})}
   }
   if(out.filter(x=>isGehab(x.nr)).length>1){F.err="Två Gehab-flak ("+out.filter(x=>isGehab(x.nr)).map(x=>x.nr).join(", ")+") får inte vara på samma transport.";render();return}
@@ -831,7 +831,10 @@ function ovDay(p){return {self:!!p.self,driver:p.driver,trailer:p.trailer,update
 /* Bil 3 heter WCZ24E från och med 30 november 2026 (tidigare registreringsnummer används inte längre) */
 const REG3="WCZ24E",REG3_FROM="2026-11-30";
 const regFor=(car,date,reg)=>car==="bil3"&&(date||"9999")>=REG3_FROM?REG3:(reg||"");
-function normRegs(j){try{const f=c=>{if(c&&(c.id==="bil3"||c.car==="bil3"))c.reg=REG3};if(j.car)f(j.car);(j.cars||[]).forEach(f);(j.planCars||[]).forEach(f);if(j.hist&&j.hist.bilar&&j.hist.bilar.bil3)j.hist.bilar.bil3.reg=REG3}catch(e){}return j}
+/* nya flak som inte finns i datafilen. Fyll i [bar, liter] när uppgifterna är kända; null = numret går att välja men föraren får skriva volymen */
+const NYFLAK={"300":null,"301":null,"302":null,"303":null,"304":null,"305":null};
+const flakNrs=()=>{const a=Object.keys((S.bundle&&S.bundle.flak)||{});return a.concat(Object.keys(NYFLAK).filter(n=>a.indexOf(n)<0))},flakNy=n=>Object.prototype.hasOwnProperty.call(NYFLAK,n);
+function normRegs(j){try{if(j.places){j.flak=j.flak||{};Object.keys(NYFLAK).forEach(n=>{if(NYFLAK[n]&&!j.flak[n])j.flak[n]=NYFLAK[n]})}const f=c=>{if(c&&(c.id==="bil3"||c.car==="bil3"))c.reg=REG3};if(j.car)f(j.car);(j.cars||[]).forEach(f);(j.planCars||[]).forEach(f);if(j.hist&&j.hist.bilar&&j.hist.bilar.bil3)j.hist.bilar.bil3.reg=REG3}catch(e){}return j}
 function planToRoute(p){const f=(p.driver||"").split(" ")[0]||"Chauffor";return {dDate:p.dDate||p.date,company:p.company||"Småländska Bränslen AB",fullQty:"14 m³",date:p.date,car:p.car,carName:p.carName||"",reg:regFor(p.car,p.date,p.reg),trailer:p.trailer||"",driver:p.driver||"",released:p.updated,updated:p.updated,allPdf:null,allPdfName:"Deklarationer-"+f+"-"+p.date+".pdf",legs:(p.legs||[]).map((l,i)=>Object.assign({},l,{seq:i+1,local:true,pdf:null}))}}
 const plqGet=dir=>{try{return JSON.parse(store.get("plq:"+dir)||"[]")}catch(e){return []}};
 let _plqBusy=false;
@@ -904,7 +907,7 @@ function plDraft(){
 function plInfo(c){const k=c.dir+"|"+S.pl.date;let d=S.pl.drafts[k];if(!d){try{d=JSON.parse(store.get("pl:"+k)||"null")}catch(e){}}if(!d)d=S.plans[k];
   return {driver:(d&&d.driver)||c.driver||"",reg:(d&&d.reg)||c.reg||"",trailer:(d&&d.trailer)||c.trailer||"",n:d&&d.legs?d.legs.length:0,sent:!!(d&&d.sent)}}
 const parseFlak=v=>String(v||"").toUpperCase().replace(/FLAK/g," ").split(/[^0-9A-Z]+/).filter(Boolean);
-function flakPlanInfo(v){const n=parseFlak(v),fl=S.bundle.flak||{};if(!n.length)return "";const gw=gehabWarn(n);return (gw?'⚠ '+gw+'  |  ':'')+n.map(x=>fl[x]?'Flak '+x+': '+fl[x][0]+' bar · '+m3(fl[x][1]):'Flak '+x+': okänt').join("  |  ")}
+function flakPlanInfo(v){const n=parseFlak(v),fl=S.bundle.flak||{};if(!n.length)return "";const gw=gehabWarn(n);return (gw?'⚠ '+gw+'  |  ':'')+n.map(x=>fl[x]?'Flak '+x+': '+fl[x][0]+' bar · '+m3(fl[x][1]):'Flak '+x+(flakNy(x)?': nytt, volym saknas':': okänt')).join("  |  ")}
 function plSaveDraft(){const d=plDraft();if(!d.dirty){const b=S.plans[planKeyOf()];d.baseUpd=b?b.updated:null}d.dirty=true;store.set("pl:"+planKeyOf(),JSON.stringify(d))}
 function plPlace(id){return (S.bundle.places||[]).find(p=>p.id===id)}
 function plStrip(p){return {name:p.name,street:p.street,zip:p.zip,city:p.city}}
@@ -930,7 +933,7 @@ function planCol(c,keep){
   h+=F?'<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>'+(F.idx!=null?'Ändra transport':'Ny transport')+'</b>'+
     '<label class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:4px">Hämta<select id="plFrom" '+sel+'>'+plOpts(F.from)+'</select></label><label class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:4px">Lämna<select id="plTo" '+sel+'>'+plOpts(F.to)+'</select></label>'+
     '<div class="acts" style="align-items:center"><button class="btn'+(F.load==="full"?' go':'')+'" data-plload="full">Fullt</button><button class="btn'+(F.load==="tom"?' go':'')+'" data-plload="tom">Tomt</button><label class="muted" style="font-size:14px;display:flex;align-items:center;gap:8px">Antal flak<select id="plAntal" '+sel.replace("width:100%","width:auto")+'>'+[1,2,3,4].map(n=>'<option'+(n===F.antal?' selected':'')+'>'+n+'</option>').join("")+'</select></label></div>'+
-    '<label class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:4px">Flak (valfritt, t.ex. 130, 131)<input id="plFlak" list="plFlakList" value="'+esc(F.flak||"")+'" '+sel+'></label><datalist id="plFlakList">'+Object.keys(S.bundle.flak||{}).map(k=>'<option value="'+esc(k)+'">').join("")+'</datalist><div class="muted" style="font-size:14px">'+esc(flakPlanInfo(F.flak))+'</div>'+
+    '<label class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:4px">Flak (valfritt, t.ex. 130, 131)<input id="plFlak" list="plFlakList" value="'+esc(F.flak||"")+'" '+sel+'></label><datalist id="plFlakList">'+flakNrs().map(k=>'<option value="'+esc(k)+'">').join("")+'</datalist><div class="muted" style="font-size:14px">'+esc(flakPlanInfo(F.flak))+'</div>'+
     '<label class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:4px">Notering till föraren<input id="plNote" value="'+esc(F.note||"")+'" '+sel+'></label>'+(F.err?'<div class="notice warn">'+esc(F.err)+'</div>':'')+
     '<div class="acts"><button class="btn go" data-plsave="1">'+(F.idx!=null?'Spara ändring':'Lägg till')+'</button><button class="btn" data-plcancel="1">Avbryt</button></div></div>':'<button class="btn" data-plnew="1">+ Ny transport</button>';
   h+='<div class="acts" style="align-items:center;flex-wrap:wrap"><button class="btn primary big" data-plsend="1"'+(D.legs.length?'':' disabled')+'>'+(D.sent?'Skicka ut ändringar':'Skicka ut till '+esc((D.driver||"föraren").split(" ")[0]))+'</button>'+(D.sent?'<button class="btn link" data-plretract="1">Ta tillbaka rutten</button>':'')+'</div>'+
@@ -1479,7 +1482,7 @@ function flakChips(place){const l=flakAt(place);
 function gehabWarn(nrs){const g=nrs.filter(isGehab);if(!g.length)return "";return (g.length>1?'⚠ Två Gehab-flak ('+g.join(", ")+') får inte åka samtidigt. ':'')+'Gehab-flak ('+g.join(", ")+') får bara stå på bilen, aldrig på släpet.'}
 const fkNum=(a,b)=>(+a||0)-(+b||0)||String(a).localeCompare(String(b));
 /* flak som inte står på en station: på bil, helt oregistrerade eller på okänd plats */
-function fkNoStation(){const loc=S.fk.loc||{},known=new Set((S.bundle.places||[]).map(p=>p.name)),all=new Set(Object.keys(S.bundle.flak||{}).map(flNr));Object.keys(loc).forEach(n=>all.add(n));
+function fkNoStation(){const loc=S.fk.loc||{},known=new Set((S.bundle.places||[]).map(p=>p.name)),all=new Set(flakNrs().map(flNr));Object.keys(loc).forEach(n=>all.add(n));
   const car={},none=[],unk=[],noSlot=[];
   all.forEach(n=>{const v=loc[n];
     if(!v)none.push(n);else if(v.p){if(!known.has(v.p))unk.push({n,p:v.p});else if(SLOTS[v.p]&&!v.slot)noSlot.push({n,p:v.p})}
@@ -1944,10 +1947,26 @@ async function xpSave(mut){const st=S.bundle.status;
     const r=await fetch(GH+st.repo+"/contents/"+XPP,{method:"PUT",headers:ghHeaders(st,true),body:JSON.stringify(body)});
     if(r.ok){S.xpSha=(await r.json()).content.sha;xpApply();return}if(r.status!==409&&r.status!==422)throw new Error("Servern svarade "+r.status)}
   throw new Error("Konflikt – försök igen")}
+/* tidigare versioner av adresslistan: hittar adresser som tagits bort eller bytt namn/typ, så att kontoret kan ta tillbaka dem */
+S.xh=null;
+async function xpHist(){const st=S.bundle.status,api=GH+st.repo;await loadXP();
+  const r=await fetch(api+"/commits?path="+encodeURIComponent(XPP)+"&per_page=50&t="+Date.now(),{headers:ghHeaders(st),cache:"no-store"});if(!r.ok)throw new Error("Servern svarade "+r.status);
+  const cs=await r.json(),vs=[];let bad=0;
+  for(let i=0;i<cs.length;i+=6)vs.push(...await Promise.all(cs.slice(i,i+6).map(async c=>{try{const q=await fetch(api+"/contents/"+XPP+"?ref="+c.sha,{headers:ghHeaders(st),cache:"no-store"});if(!q.ok)throw 0;return await openPlan(unb64((await q.json()).content.replace(/\n/g,"")))}catch(e){bad++;return null}})));
+  const base=new Set((S.basePlaces||[]).map(p=>p.id)),cur={},seen=new Set(),out=[];(S.xp||[]).forEach(p=>cur[p.id]=p);
+  for(let i=1;i<vs.length;i++)(vs[i]||[]).forEach(p=>{if(base.has(p.id)||seen.has(p.id))return;const c=cur[p.id];if(c&&c.name===p.name&&c.kind===p.kind)return;
+    seen.add(p.id);const w=cs[i-1].commit||{};out.push({p,now:c||null,ts:(w.author||{}).date||"",who:/^F:/.test(w.message||"")?"en förare":/^K:/.test(w.message||"")?"kontoret":""})});
+  return {list:out,n:cs.length,bad}}
+const xpKind=p=>p.kind==="fyll"?"Påfyllning":"Station";
+async function xpFollow(oldN,nn){if(oldN!==nn&&S.fk&&S.fk.loc&&Object.keys(S.fk.loc).some(n=>(S.fk.loc[n]||{}).p===oldN)){try{await saveFlak(loc=>{Object.keys(loc).forEach(n=>{if(loc[n]&&loc[n].p===oldN)loc[n].p=nn})},{})}catch(e){toast("Namnet är ändrat, men flaken på platsen följde inte med. Flytta dem på nytt.")}}}
+function xpHistHtml(){const H=S.xh;let h='<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px"><b>Saknas en adress som fanns förut?</b> <button class="btn small" data-xp="hist"'+(H&&H.busy?' disabled':'')+'>'+(H&&H.busy?'Söker…':'Sök borttagna och ändrade')+'</button>';
+  if(H&&H.err)h+='<div class="notice warn" style="margin-top:6px">'+esc(H.err)+'</div>';
+  if(H&&H.list)h+=(H.bad?'<div class="notice warn" style="margin-top:6px">'+H.bad+' av '+H.n+' äldre versioner gick inte att läsa.</div>':'')+(H.list.length?H.list.map(x=>'<div class="nrow" style="flex-wrap:wrap"><b>'+esc(x.p.name)+'</b><span>'+esc(xpKind(x.p)+" · "+(x.p.street||"")+", "+(x.p.zip||"")+" "+(x.p.city||""))+'<br><span class="muted" style="font-size:13px">'+esc((x.now?"Ändrad till "+x.now.name+" ("+xpKind(x.now)+")":"Borttagen")+(x.ts?" "+new Date(x.ts).toLocaleString("sv-SE",{dateStyle:"short",timeStyle:"short"}):"")+(x.who?" av "+x.who:""))+'</span></span><button class="btn go small" data-xp="back" data-id="'+esc(x.p.id)+'">'+(x.now?'Byt tillbaka':'Ta tillbaka')+'</button></div>').join(""):'<p class="muted">Inga borttagna eller ändrade adresser hittades i de senaste '+H.n+' sparningarna.</p>');
+  return h+'</div>'}
 function xpCard(){const F=S.xf||(placeNoAddr().length?{n:placeNoAddr()[0].name,s:"",z:"",c:placeNoAddr()[0].city,k:"station"}:null),inp='style="font:inherit;font-size:15px;padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--fg)"';
   return '<div class="card" style="margin-top:12px"><b>Lägg till adress</b>'+(placeNoAddr().length?'<div class="notice warn" style="margin-top:8px"><b>'+esc(placeNoAddr().map(p=>p.name).join(", "))+' saknar gatuadress</b> – kartan placerar den ungefärligt i orten. Fyll i gatuadress och postnummer nedan och tryck Lägg till, så ersätts platshållaren.</div>':'')+'<div class="muted" style="font-size:13px">T.ex. en ny mack. Hamnar i adresslistan, på kartan och i förarnas val av plats.</div>'+
    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><input id="xpN" placeholder="Namn (t.ex. Älmhult)" value="'+esc((F||{}).n||"")+'" '+inp+'><input id="xpS" placeholder="Gatuadress" value="'+esc((F||{}).s||"")+'" '+inp+'><input id="xpZ" placeholder="Postnr" size="7" value="'+esc((F||{}).z||"")+'" '+inp+'><input id="xpC" placeholder="Ort" value="'+esc((F||{}).c||"")+'" '+inp+'><select id="xpK" '+inp+'><option value="station">Station</option><option value="fyll"'+((F||{}).k==="fyll"?' selected':'')+'>Påfyllning</option></select><button class="btn go small" data-xp="add">Lägg till</button></div>'+((F||{}).err?'<div class="notice warn" style="margin-top:6px">'+esc(F.err)+'</div>':'')+
-   ((S.xp||[]).length?'<div style="margin-top:8px">'+S.xp.map(p=>S.xe===p.id?'<div class="nrow" style="flex-wrap:wrap;gap:6px"><input id="xeN" value="'+esc(p.name)+'" '+inp+'><select id="xeK" '+inp+'><option value="station">Station</option><option value="fyll"'+(p.kind==="fyll"?' selected':'')+'>Påfyllning</option></select><button class="btn go small" data-xp="esave" data-id="'+esc(p.id)+'">Spara</button><button class="btn link" data-xp="ecancel">Avbryt</button>'+(S.xeErr?'<div class="notice warn" style="width:100%">'+esc(S.xeErr)+'</div>':'')+'</div>':'<div class="nrow"><b>'+esc(p.name)+'</b><span>'+esc((p.kind==="fyll"?"Påfyllning · ":"")+p.street+", "+p.zip+" "+p.city)+'</span><button class="btn link" data-xp="edit" data-id="'+esc(p.id)+'">Ändra namn/typ</button><button class="btn link" data-xp="del" data-id="'+esc(p.id)+'">Ta bort</button></div>').join("")+'</div>':'')+'</div>'}
+   ((S.xp||[]).length?'<div style="margin-top:8px">'+S.xp.map(p=>S.xe===p.id?'<div class="nrow" style="flex-wrap:wrap;gap:6px"><input id="xeN" value="'+esc(p.name)+'" '+inp+'><select id="xeK" '+inp+'><option value="station">Station</option><option value="fyll"'+(p.kind==="fyll"?' selected':'')+'>Påfyllning</option></select><button class="btn go small" data-xp="esave" data-id="'+esc(p.id)+'">Spara</button><button class="btn link" data-xp="ecancel">Avbryt</button>'+(S.xeErr?'<div class="notice warn" style="width:100%">'+esc(S.xeErr)+'</div>':'')+'</div>':'<div class="nrow"><b>'+esc(p.name)+'</b><span>'+esc((p.kind==="fyll"?"Påfyllning · ":"")+p.street+", "+p.zip+" "+p.city)+'</span><button class="btn link" data-xp="edit" data-id="'+esc(p.id)+'">Ändra namn/typ</button><button class="btn link" data-xp="del" data-id="'+esc(p.id)+'">Ta bort</button></div>').join("")+'</div>':'')+xpHistHtml()+'</div>'}
 /* Förare: lägg till egen adress (till godsdeklarationen) när den saknas i listan */
 function adrCard(){if(!(S.bundle&&S.bundle.role==="driver"&&S.bundle.planKey&&S.bundle.status))return "";
   return '<div class="card" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><div><b>Saknas adressen i listan?</b><div class="muted" style="font-size:14px">Lägg in en egen adress – den kan väljas som hämta/lämna och hamnar på godsdeklarationen</div></div><button class="btn" data-adr="open">Lägg till adress</button></div>'}
@@ -1971,6 +1990,11 @@ document.addEventListener("click",async e=>{const t=e.target.closest("[data-xp]"
   if(t.dataset.xp==="add"){const F=S.xf={n:g("xpN").trim(),s:g("xpS").trim(),z:g("xpZ").trim(),c:g("xpC").trim(),k:g("xpK")||"station",err:""};
     if(!F.n||!F.c){F.err="Skriv minst namn och ort.";render();return}if((S.bundle.places||[]).some(p=>!p.std&&p.name.toLowerCase()===F.n.toLowerCase())){F.err="Det finns redan en adress med det namnet.";render();return}
     t.disabled=true;try{await xpSave(l=>l.push({id:"x"+Date.now().toString(36),name:F.n,street:F.s,zip:F.z,city:F.c,kind:F.k}));S.xf=null;S.geoTried=false;geoInit();toast("Adressen är tillagd.")}catch(err){F.err="Kunde inte spara: "+err.message}render();return}
+  if(t.dataset.xp==="hist"){S.xh={busy:true};render();try{S.xh=await xpHist()}catch(err){S.xh={err:"Kunde inte läsa historiken: "+err.message}}render();return}
+  if(t.dataset.xp==="back"){const x=((S.xh||{}).list||[]).find(y=>y.p.id===t.dataset.id);if(!x)return;
+    if((S.bundle.places||[]).some(p=>p.id!==x.p.id&&!p.std&&String(p.name||"").toLowerCase()===x.p.name.toLowerCase())){S.xh.err="Det finns redan en adress som heter "+x.p.name+".";render();return}
+    t.disabled=true;let was="";try{await xpSave(l=>{const c=l.find(p=>p.id===x.p.id);if(c){was=c.name;c.name=x.p.name;c.kind=x.p.kind}else l.push(x.p)});if(was)await xpFollow(was,x.p.name);
+      S.xh.list=S.xh.list.filter(y=>y!==x);S.xh.err="";S.geoTried=false;geoInit();toast(x.p.name+" är tillbaka.")}catch(err){S.xh.err="Kunde inte spara: "+err.message}render();return}
   if(t.dataset.xp==="edit"){S.xe=t.dataset.id;S.xeErr="";render();return}
   if(t.dataset.xp==="ecancel"){S.xe=null;S.xeErr="";render();return}
   if(t.dataset.xp==="esave"){const id=t.dataset.id,nn=g("xeN").trim(),kk=g("xeK")==="fyll"?"fyll":"station",cur=(S.xp||[]).find(p=>p.id===id);
@@ -1978,7 +2002,7 @@ document.addEventListener("click",async e=>{const t=e.target.closest("[data-xp]"
     if((S.bundle.places||[]).some(p=>p.id!==id&&String(p.name||"").toLowerCase()===nn.toLowerCase())){S.xeErr="Det finns redan en adress med det namnet.";render();return}
     const oldN=cur.name;t.disabled=true;
     try{await xpSave(l=>{const x=l.find(p=>p.id===id);if(x){x.name=nn;x.kind=kk}});
-      if(oldN!==nn&&S.fk&&S.fk.loc&&Object.keys(S.fk.loc).some(n=>(S.fk.loc[n]||{}).p===oldN)){try{await saveFlak(loc=>{Object.keys(loc).forEach(n=>{if(loc[n]&&loc[n].p===oldN)loc[n].p=nn})},{})}catch(e){toast("Namnet är ändrat, men flaken på platsen följde inte med. Flytta dem på nytt.")}}
+      await xpFollow(oldN,nn);
       S.xe=null;S.xeErr="";S.geoTried=false;geoInit();toast("Sparat: "+nn)}catch(err){S.xeErr="Kunde inte spara: "+err.message}render();return}
   if(t.dataset.xp==="del"){try{await xpSave(l=>{const i=l.findIndex(p=>p.id===t.dataset.id);if(i>=0)l.splice(i,1)})}catch(err){toast("Kunde inte ta bort.")}render()}});
 
