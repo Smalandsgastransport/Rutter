@@ -456,7 +456,7 @@ async function loadBundle(){
   catch(e){const c=store.get("rutt:"+car.dir);if(!c)throw e;buf=unb64(c).buffer;S.offline=true}
   const json=JSON.parse(new TextDecoder().decode(await open(S.key,buf)));
   if(json.role==="support"){S.bundle=json;S.key=S.key;return}
-  const prev=S.bundle;S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();xpApply();pickDate();
+  const prev=S.bundle;S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();await xpCache();xpApply();pickDate();
   const r=route();if(r&&!isOv()){prefetch(car,r)}
 }
 async function repoHead(){const st=S.bundle&&S.bundle.status;if(!st)return true;
@@ -1936,7 +1936,11 @@ async function loadXP(){if(!S.bundle||!S.bundle.planKey||!S.bundle.status)return
   try{const st=S.bundle.status,r=await fetch(GH+st.repo+"/contents/"+XPP+"?t="+Date.now(),{headers:ghHeaders(st),cache:"no-store"});
     if(r.status===404){S.xp=[];S.xpSha=null}else if(r.ok){const j=await r.json();S.xpSha=j.sha;const c=j.content.replace(/\n/g,"");S.xp=await openPlan(unb64(c));store.set("xp",c)}else throw 0}
   catch(e){const c=store.get("xp");if(c&&!S.xp.length){try{S.xp=await openPlan(unb64(c))}catch(x){}}}
-  xpApply()}
+  xpApply();xpSel()}
+/* sparad kopia av de egna adresserna läses in före första ritningen, så att de inte saknas medan servern svarar (eller om den inte svarar) */
+async function xpCache(){if(!S.bundle||!S.bundle.planKey||S.xp.length)return;const c=store.get("xp");if(c)try{S.xp=await openPlan(unb64(c))}catch(e){}}
+/* renderSoon ritar inte om medan ett fält är markerat: uppdatera öppna platslistor direkt, utan att röra valet */
+function xpSel(){document.querySelectorAll("select").forEach(s=>{if(!s.querySelector('optgroup[label="Påfyllning"]'))return;const v=s.value,h=plOpts(v),d=document.createElement("select");d.innerHTML=h;if(d.innerHTML!==s.innerHTML&&d.options.length>=s.options.length){s.innerHTML=h;s.value=v}})}
 /* inbyggda platser som saknar riktig adress i grunddatan; ersätts när kontoret lägger till samma namn med adress */
 const DEFP=[{id:"almhult",name:"Älmhult",street:"Äskya 1",zip:"343 90",city:"Älmhult",kind:"station",std:1}];
 function xpApply(){if(!S.basePlaces||!S.bundle)return;const ids=new Set(S.basePlaces.map(p=>p.id)),xs=(S.xp||[]).filter(p=>!ids.has(p.id)),nm=new Set(S.basePlaces.concat(xs).map(p=>String(p.name||"").toLowerCase()));
@@ -3562,7 +3566,7 @@ document.addEventListener("input",e=>{if(e.target.id!=="akq")return;const q=e.ta
 try{if(!S.sup&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{})}catch(e){}
 (async function fastStart(){
   try{if(S.sess){const cars=JSON.parse(store.get("bilar")||"null");if(cars){S.cars=cars;S.offline=navigator.onLine===false;const car=carOf(S.sess.u),c=car&&store.get("rutt:"+car.dir);
-    if(c){S.key=await deriveKey(S.sess.pw,car);const json=JSON.parse(new TextDecoder().decode(await open(S.key,unb64(c).buffer)));S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();xpApply();pickDate();await hydratePlans();cacheLoad();arRows();render()}}}}
+    if(c){S.key=await deriveKey(S.sess.pw,car);const json=JSON.parse(new TextDecoder().decode(await open(S.key,unb64(c).buffer)));S.bundle=normRegs(json);S.basePlaces=(json.places||[]).slice();await xpCache();xpApply();pickDate();await hydratePlans();cacheLoad();arRows();render()}}}}
   catch(e){S.bundle=null}
   refresh();
 })();
