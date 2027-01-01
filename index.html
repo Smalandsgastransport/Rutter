@@ -3040,7 +3040,7 @@ function isOv(){return !!S.bundle&&(S.bundle.role==="admin"||S.bundle.role==="ek
 S.view="ov";
 function tbl(head,rows,foot){return '<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;font-size:15px"><thead><tr>'+head.map((h,i)=>'<th style="text-align:'+(i?'right':'left')+';padding:6px 8px;border-bottom:2px solid var(--line);white-space:nowrap">'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>'<td style="text-align:'+(i?'right':'left')+';padding:6px 8px;border-bottom:1px solid var(--line)">'+esc(c)+'</td>').join("")+'</tr>').join("")+(foot?'<tr>'+foot.map((c,i)=>'<td style="text-align:'+(i?'right':'left')+';padding:6px 8px;font-weight:700">'+esc(c)+'</td>').join("")+'</tr>':'')+'</tbody></table></div>'}
 const CARS=[["bil1","Bil 1"],["bil2","Bil 2"],["bil3","Bil 3"]];
-S.sumTab="tot";S.from="";S.to="";
+S.sumTab="tot";S.from=new Date().getFullYear()+"-01-01";S.to=new Date().getFullYear()+"-12-31";
 const carKey=n=>"bil"+String(n||"").replace(/\D/g,"");
 const inR=d=>!isTest(d)&&(!S.from||d>=S.from)&&(!S.to||d<=S.to);
 function sumTop(){
@@ -3049,7 +3049,7 @@ function sumTop(){
   const inp='style="font:inherit;font-size:16px;padding:8px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--fg)"';
   return '<div class="chips">'+CARS.map(c=>tab(c[0],c[1])).join("")+tab("tot","Totalt")+'</div>'+
    '<div class="card" style="display:flex;flex-direction:column;gap:10px"><b>Period</b><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><label class="muted" style="font-size:14px">Från <input type="date" id="rFrom" value="'+esc(S.from)+'" '+inp+'></label><label class="muted" style="font-size:14px">Till <input type="date" id="rTo" value="'+esc(S.to)+'" '+inp+'></label></div>'+
-   '<div class="chips">'+q("Alla","","")+q("September","2026-09-01","2026-09-30")+q("Oktober","2026-10-01","2026-10-31")+q("November","2026-11-01","2026-11-30")+'</div></div>';
+   '<div class="chips">'+[...Array(Math.max(1,new Date().getFullYear()-2025))].map((_,i)=>String(new Date().getFullYear()-i)).map(y=>q(y,y+"-01-01",y+"-12-31")).join("")+q("September 2026","2026-09-01","2026-09-30")+q("Oktober 2026","2026-10-01","2026-10-31")+q("November 2026","2026-11-01","2026-11-30")+q("December 2026","2026-12-01","2026-12-31")+'</div></div>';
 }
 function sumData(car){
   const B=S.bundle,H=B.hist||{dagar:[],bilar:{}},names=Object.fromEntries(CARS);
@@ -3107,7 +3107,9 @@ function histBlock(car,O){
 }
 
 /* ---- Milrapport: GPS-dagar, rutter och stopp per bil (samma upplägg som milrapporterna) ---- */
-S.milCar="bil1";S.milMon="";
+S.milCar="bil1";S.milMon="";S.milYear="";
+/* varje år redovisas för sig, dagens datum avgör. 2027 börjar på noll */
+const milAr=()=>S.milYear||today().slice(0,4),milIAr=d=>String(d||"2026").slice(0,4)===milAr();
 /* Milrapport direkt från ruttappens körningar + nattens Mapon-data (milrapport/all.json, skrivs av jobbet Milrapport i rutt-status varje natt) */
 S.ml={d:null,ts:0,busy:false,err:""};
 async function mlLoad(){const st=S.bundle&&S.bundle.status;if(!st||!S.bundle.planKey||S.ml.busy)return;S.ml.busy=true;
@@ -3149,7 +3151,7 @@ function mlBuild(J){
 function milHist(){const H=(S.bundle&&S.bundle.hist)||{},old=H.dagar||[],L=(S.ml.d&&S.ml.d.dagar)||[];if(!L.length)return old;
   const has=new Set(old.filter(d=>d.rutter&&d.rutter.length&&!/^Väntar/.test(d.status||"")).map(d=>d.car+"|"+d.datum)),nya=L.filter(d=>!has.has(d.car+"|"+d.datum)),nk=new Set(nya.map(d=>d.car+"|"+d.datum));
   return old.filter(d=>!nk.has(d.car+"|"+d.datum)).concat(nya)}
-function milDays(){return milHist().filter(d=>d.rutter&&d.rutter.length&&d.car===S.milCar&&!isTest(d.datum)&&(!S.milMon||d.datum.slice(0,7)===S.milMon)).sort((a,b)=>a.datum<b.datum?1:-1)}
+function milDays(){return milHist().filter(d=>milIAr(d.datum)&&d.rutter&&d.rutter.length&&d.car===S.milCar&&!isTest(d.datum)&&(!S.milMon||d.datum.slice(0,7)===S.milMon)).sort((a,b)=>a.datum<b.datum?1:-1)}
 function milCount(d){/* stopp = fraktsedelrader (leverans 1 + retur 1) */let n=0;d.rutter.forEach(r=>r.stopp.forEach(s=>{if(s.fs)n+=String(s.fs).split(",").filter(x=>x.trim()&&x.trim()!=="–").length}));return n}
 function milFlags(d){/* GPS-kontroll i appen: stopp utan deklaration, byten utan 2 sedlar */
   const F=[];if(d.live){d.rutter.forEach(r=>r.stopp.forEach(s=>{if(s.avv)F.push(["warn",s.tid+" "+s.plats+": "+s.avv])}));return F}d.rutter.forEach(r=>r.stopp.forEach((s,i)=>{const P=GPSM.parsePlats(s.plats),n=s.fs?String(s.fs).split(",").filter(x=>x.trim()).length:0;
@@ -3160,7 +3162,7 @@ function milFlags(d){/* GPS-kontroll i appen: stopp utan deklaration, byten utan
 /* fraktsedlar (från Arnes milrapport): per ställe, per datum, väntar på kontroll, arkiv */
 const MTYP={leverans:["Leverans 14 m³","p-type"],retur_tom:["Retur 0 m³","p-antal"],byte:["Byte","p-full"]},MSTAT={tolkad:"Avläst",granska:"Granska",godkand:"Kontrollerad",ej_tolkad:"Ej avläst"};
 function milShort(v){v=String(v||"");const m=v.match(/(\d{3} ?\d{2})\s+([A-Za-zÅÄÖåäö\- ]+)$/);return m?m[2].trim():(v||"–")}
-function milFk(){const H=(S.bundle&&S.bundle.hist)||{};return (H.fraktsedlar||[]).filter(x=>x.car===S.milCar&&!isTest(x.datum))}
+function milFk(){const H=(S.bundle&&S.bundle.hist)||{};return (H.fraktsedlar||[]).filter(x=>x.car===S.milCar&&!isTest(x.datum)&&milIAr(x.datum))}
 function milFkHtml(){
   const all=milFk();if(!all.length)return "";
   const main=all.filter(x=>!x.sep&&!x.ark&&x.datum),wait=all.filter(x=>x.sep&&!x.ark),ark=all.filter(x=>x.ark||(x.sep&&!x.datum&&false));
@@ -3189,13 +3191,14 @@ function renderMil(){
   const MN=["januari","februari","mars","april","maj","juni","juli","augusti","september","oktober","november","december"];
   const tab=S.milTab||"dagar";
   if(!S.ml.busy&&Date.now()-S.ml.ts>6e5&&S.bundle&&S.bundle.status)mlLoad().finally(()=>{if(S.view==="mil")renderSoon()});
-  const all=milHist().filter(d=>d.car===S.milCar&&d.rutter&&d.rutter.length&&!isTest(d.datum));
+  const alla=milHist().filter(d=>d.rutter&&d.rutter.length&&!isTest(d.datum)),all=alla.filter(d=>d.car===S.milCar&&milIAr(d.datum)),yrs=[...new Set(alla.map(d=>d.datum.slice(0,4)).concat("2026",today().slice(0,4)))].sort().reverse();
   const mons=[...new Set(all.map(d=>d.datum.slice(0,7)))].sort();
   const reg=((B[S.milCar]||{}).reg||"").toUpperCase();
   let h='<div class="mr"><div class="mr-top"><div class="mr-title">'+(reg?'<span class="mr-plate"><span class="eu"><i>★★★</i>S</span><span class="txt">'+esc(reg.slice(0,3)+" "+reg.slice(3))+'</span></span>':'')+'<div><h1>Milrapport</h1><div class="muted" style="font-size:14px">Godsdeklarationer mot GPS-rutter, km per stopp och avvikelser'+((B[S.milCar]||{}).fuel?' · '+esc(B[S.milCar].fuel):'')+'</div></div></div>'+
     '<div class="chips">'+CARS.map(c=>'<button class="chip" data-milcar="'+c[0]+'"'+(S.milCar===c[0]?' aria-current="date"':'')+'>'+esc(c[1])+'</button>').join("")+'</div></div>';
+  h+='<div class="chips">'+yrs.map(y=>'<button class="chip" data-milyear="'+y+'"'+(milAr()===y?' aria-current="date"':'')+'>'+y+'</button>').join("")+'<span class="muted" style="font-size:13.5px;align-self:center">'+(milAr()<today().slice(0,4)?milAr()+' räknas helt för sig. Inget från senare år ingår.':'Räknar bara det som körts sedan 1 januari '+milAr()+'.')+'</span></div>';
   if(S.ml.err)h+='<div class="notice warn">'+esc(S.ml.err)+'</div>';else if(!S.ml.d&&S.ml.busy)h+='<div class="card muted">Hämtar nattens milrapport…</div>';else if(S.ml.d)h+='<div class="muted" style="font-size:13.5px;margin:0 0 8px">Körningar från appen och km från Mapon läggs in varje natt. Senast uppdaterad '+esc(dayLabel(iso(new Date(S.ml.d.uppdaterad))))+' kl. '+esc(hhmm(S.ml.d.uppdaterad))+'.</div>';
-  if(!all.length)return h+'<div class="card muted">Ingen GPS-data inläst för den här bilen ännu.'+'</div></div>';
+  if(!all.length)return h+'<div class="card muted">Inget är rapporterat för den här bilen '+milAr()+' ännu.'+'</div></div>';
   /* månadskort */
   h+='<div class="mr-months">'+mons.map(m=>{const D=all.filter(d=>d.datum.slice(0,7)===m&&!/^Väntar/.test(d.status||"")),vant=all.filter(d=>d.datum.slice(0,7)===m&&/^Väntar/.test(d.status||"")).length,nm=MN[+m.slice(5)-1].replace(/^./,c=>c.toUpperCase());
     if(!D.length)return '<div class="mr-mcard off"><h3>'+nm+'<small>Väntar på deklarationer</small></h3><div class="big"><div><b>–</b><span>Stopp</span></div><div><b>–</b><span>Km</span></div><div><b>–</b><span>Km/stopp</span></div></div></div>';
@@ -3213,7 +3216,7 @@ function renderMil(){
     const rows=Object.keys(per).sort((a,b)=>per[b].length-per[a].length).map(k=>{const v=per[k];return [esc(k),String(v.length),n1(v.reduce((a,b)=>a+b,0)/v.length),n1(Math.min(...v))+"–"+n1(Math.max(...v))]});
     return h+'<div class="mr-card"><div class="mr-head"><h3>Per station</h3><span class="muted">Enkelrutter utan släp. En rutt som avviker mycket från snittet är värd att kontrollera.</span></div>'+(rows.length?mrTable(["Station","Besök","Snitt km/rutt","Min–max"],rows):'<p class="muted" style="padding:12px 14px;margin:0">Inga enkelrutter än.</p>')+'</div></div>'}
   /* dagar */
-  h+='<div class="chips"><button class="chip" data-milmon=""'+(S.milMon===""?' aria-current="date"':'')+'>Alla</button>'+mons.map(m=>'<button class="chip" data-milmon="'+m+'"'+(S.milMon===m?' aria-current="date"':'')+'>'+MN[+m.slice(5)-1]+'</button>').join("")+'<span style="flex:1"></span><button class="btn small" data-milcsv="1">Ladda ner km och stopp (CSV)</button></div>';
+  h+='<div class="chips"><button class="chip" data-milmon=""'+(S.milMon===""?' aria-current="date"':'')+'>Alla</button>'+mons.map(m=>'<button class="chip" data-milmon="'+m+'"'+(S.milMon===m?' aria-current="date"':'')+'>'+MN[+m.slice(5)-1]+'</button>').join("")+'<span style="flex:1"></span><button class="btn small" data-milcsv="1">Ladda ner km och stopp '+milAr()+' (CSV)</button></div>';
   h+='<div class="mr-note">Vikt = bilens axelvikter i Mapon vid ankomst och avfärd. Last av = fullt flak av bilen, Last på = fyllning eller fullt flak på. Byten på släpet syns inte i bilens vikt.</div>';
   milDays().forEach(d=>{const fl=milFlags(d),wait=/^Väntar/.test(d.status||"");
     h+='<details class="mr-card"><summary class="mr-head"><h3>'+esc(dayLabel(d.datum))+'</h3><span class="num">'+f1(d.km)+' km</span><span class="muted">'+d.rutter.length+' rutter · '+milCount(d)+' stopp</span>'+(d.forare?'<span class="mr-chip">Förare: '+esc(d.forare.split(" ")[0])+'</span>':'')+
@@ -3256,7 +3259,7 @@ function renderSum(){
    sec("Körningar med släp (appen)",O.trl.length?tbl(["Dag","Bil","Släp","Körn."],O.trl):'<p class="muted" style="margin:0">Inga.</p>')+
    sec("Rapporterat i appen per dag",tbl(["Datum","Bil","Förare","Släp","Körn.","Lossade","kg"],O.perDag.sort((a,b)=>a[0]<b[0]?1:-1))):"");
 }
-function adminView(){try{return (S.view==="vec"?renderVec():S.view==="mil"?renderMil():S.view==="sum"?renderSum():S.view==="plan"?renderPlan():S.view==="msg"?renderMsg():S.view==="ham"?renderHamt():S.view==="fel"?renderFel():S.view==="mapon"?renderMapon():S.view==="ark"?renderArk():S.view==="map"?renderMap():S.view==="flk"?renderFlak():S.view==="pers"?renderPers():S.view==="led"?renderLed():S.view==="paus"?renderPaus():S.view==="stat"?renderStat():S.view==="trash"?renderTrash():renderAdmin())+'<div class="muted" style="font-size:11px;margin-top:20px">Version v139</div>'}catch(e){return '<div class="notice warn"><b>Något gick fel i den här vyn:</b> '+esc((e&&e.message)||String(e))+'<br><span style="font-size:12px">'+esc(String((e&&e.stack)||"").split("\n").slice(0,3).join(" | "))+'</span><br>Version v113 – skicka den här texten till mig.</div>'}}
+function adminView(){try{return (S.view==="vec"?renderVec():S.view==="mil"?renderMil():S.view==="sum"?renderSum():S.view==="plan"?renderPlan():S.view==="msg"?renderMsg():S.view==="ham"?renderHamt():S.view==="fel"?renderFel():S.view==="mapon"?renderMapon():S.view==="ark"?renderArk():S.view==="map"?renderMap():S.view==="flk"?renderFlak():S.view==="pers"?renderPers():S.view==="led"?renderLed():S.view==="paus"?renderPaus():S.view==="stat"?renderStat():S.view==="trash"?renderTrash():renderAdmin())+'<div class="muted" style="font-size:11px;margin-top:20px">Version v140</div>'}catch(e){return '<div class="notice warn"><b>Något gick fel i den här vyn:</b> '+esc((e&&e.message)||String(e))+'<br><span style="font-size:12px">'+esc(String((e&&e.stack)||"").split("\n").slice(0,3).join(" | "))+'</span><br>Version v113 – skicka den här texten till mig.</div>'}}
 function renderAdmin(){
   const ds=days(),B=S.bundle;let h='<div class="pagehead"><h2>Översikt</h2><p class="muted">Dagens körningar, status från förarna och aviseringar.</p></div>';
   {const D=S.date||today(),cs=B.cars.filter(c=>c.days[D]);let nL=0,nU=0,nG=0;cs.forEach(c=>{const st=statesFor(c.dir,D);if(st.get("dag|godkand"))nG++;allLegs(c.dir,D,c.days[D].legs.map(l=>Object.assign({},l,{from:{name:l.from},to:{name:l.to}}))).filter(l=>!l.deleted).forEach(l=>{nL++;if(st.get(l.order+"|lossad"))nU++})});
@@ -3385,13 +3388,14 @@ document.addEventListener("click",async e=>{
     if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f],title:"rapport-ekonomi.csv"});return}catch(e){if(e&&e.name==="AbortError")return}}
     const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="rapport-ekonomi.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);return}
   if(t.dataset.milcsv){const H=(S.bundle.hist||{dagar:[]}),q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"',R=[["Datum","Bil","Regnr","Bränsle","Förare","Status","Km totalt","Rutter","Stopp (fraktsedelrader)","Km med släp","Km utan släp"]];
-    milHist().filter(d=>d.rutter&&d.rutter.length&&!isTest(d.datum)).sort((a,b)=>a.datum<b.datum?-1:a.datum>b.datum?1:a.car<b.car?-1:1).forEach(d=>{const b=(H.bilar||{})[d.car]||{},sl=d.rutter.filter(r=>r.slap).reduce((a,r)=>a+(r.km||0),0);R.push([d.datum,d.car,d.reg||b.reg||"",b.fuel||"",d.forare||"",d.status||"",d.km,d.rutter.length,milCount(d),Math.round(sl*10)/10,Math.round(((d.km||0)-sl)*10)/10])});
-    const bl=new Blob(["\ufeff"+R.map(r=>r.map(q).join(";")).join("\r\n")],{type:"text/csv"}),a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download="milrapport-km-stopp.csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);return}
+    milHist().filter(d=>d.rutter&&d.rutter.length&&!isTest(d.datum)&&milIAr(d.datum)).sort((a,b)=>a.datum<b.datum?-1:a.datum>b.datum?1:a.car<b.car?-1:1).forEach(d=>{const b=(H.bilar||{})[d.car]||{},sl=d.rutter.filter(r=>r.slap).reduce((a,r)=>a+(r.km||0),0);R.push([d.datum,d.car,d.reg||b.reg||"",b.fuel||"",d.forare||"",d.status||"",d.km,d.rutter.length,milCount(d),Math.round(sl*10)/10,Math.round(((d.km||0)-sl)*10)/10])});
+    const bl=new Blob(["\ufeff"+R.map(r=>r.map(q).join(";")).join("\r\n")],{type:"text/csv"}),a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download="milrapport-km-stopp-"+milAr()+".csv";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);return}
   if(t.dataset.backup){const B=S.bundle,out={skapad:new Date().toISOString(),version:1,planer:S.plans,anteckningar:S.notes||[],ledighet:S.led||[],hamtningar:S.hm||[],pauser:S.paus||[],felrapporter:(S.fel||[]).map(x=>{const y=Object.assign({},x);delete y.bilder;return y}),historik:B.hist||null};
     const bl=new Blob([JSON.stringify(out,null,1)],{type:"application/json"}),a=document.createElement("a");a.href=URL.createObjectURL(bl);a.download="sakerhetskopia-"+iso(new Date())+".json";document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},500);toast("Säkerhetskopian är nerladdad.");return}
   if(t.dataset.vecw!==undefined){S.vecW=t.dataset.vecw==="0"?0:S.vecW+ +t.dataset.vecw;render();return}
   if(t.dataset.vec){const [d,c]=t.dataset.vec.split("|");S.view="plan";S.pl.date=d;S.pl.car=c;render();return}
   if(t.dataset.milcar){S.milCar=t.dataset.milcar;S.milMon="";render();return}
+  if(t.dataset.milyear){S.milYear=t.dataset.milyear;S.milMon="";render();return}
   if(t.dataset.miltab){S.milTab=t.dataset.miltab;render();return}
   if(t.dataset.milmon!==undefined){S.milMon=t.dataset.milmon;render();return}
   if(t.dataset.sumtab){S.sumTab=t.dataset.sumtab;render();window.scrollTo(0,0);return}
